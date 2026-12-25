@@ -10,8 +10,10 @@ Real-time, foldable-first dashboard for monitoring one or many inference servers
 - **Multi-backend auto-detection:** Strata, `llama.cpp` (`/slots` + optional Prometheus `/metrics`), `vLLM`/`SGLang`, and `Ollama`.
 - **HTTPS-only security:** Cleartext HTTP is disabled by default; Tailscale MagicDNS TLS certificates (`https://<host>.<tailnet>.ts.net`) are trusted out of the box via system CAs.
 - **Encrypted tokens:** Optional Bearer tokens for inference servers and `gpu-agent` are encrypted with Android Keystore (`AES/GCM/NoPadding`).
-- **Demo mode & TOML import:** Explore a simulated 4-node fleet immediately, or paste/import your existing `servers.toml` from `strata-tui`.
-- **Battery-friendly polling:** Automatically pauses when backgrounded (`repeatOnLifecycle(STARTED)`).
+- **Home-screen Glance widget:** Resizable `#0D1117` fleet card showing online count, decode `tok/s`, peak GPU temp, total power, top nodes, and a tap-to-refresh button.
+- **Offline & thermal alerts:** Optional background `WorkManager` monitoring with transition-only notifications (offline, recovery, GPU overheat, cooldown hysteresis).
+- **Demo mode & TOML import/export:** Explore a simulated 4-node fleet immediately, paste/import your existing `servers.toml`, or export/back up your server list (with Bearer tokens omitted).
+- **Battery-friendly polling:** Foreground polling automatically pauses when backgrounded (`repeatOnLifecycle(STARTED)`).
 
 ## Tailnet HTTPS Setup (`tailscale serve`)
 

@@ -84,10 +84,9 @@ fun StatusBadge(
     label: String,
     containerColor: Color,
     contentColor: Color = StrataColors.Background,
-    modifier: Modifier = Modifier,
 ) {
     Box(
-        modifier = modifier
+        modifier = Modifier
             .clip(RoundedCornerShape(4.dp))
             .background(containerColor)
             .padding(horizontal = 6.dp, vertical = 2.dp),

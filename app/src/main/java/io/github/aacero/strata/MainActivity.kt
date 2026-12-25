@@ -19,7 +19,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         val app = application as StrataApplication
-        val factory = DashboardViewModel.Factory(app.repository)
+        val factory = DashboardViewModel.Factory(app, app.repository)
         val viewModel = ViewModelProvider(this, factory)[DashboardViewModel::class.java]
 
         setContent {

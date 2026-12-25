@@ -1,10 +1,18 @@
 package io.github.aacero.strata.ui.state
 
+import android.app.Application
+import androidx.glance.appwidget.updateAll
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import io.github.aacero.strata.alerts.AlertNotifier
+import io.github.aacero.strata.alerts.AlertScheduler
 import io.github.aacero.strata.data.config.ServerRepository
+import io.github.aacero.strata.data.config.TomlServerExporter
 import io.github.aacero.strata.data.config.TomlServerImporter
+import io.github.aacero.strata.data.config.WidgetSummary
+import io.github.aacero.strata.widget.StrataFleetWidget
 import io.github.aacero.strata.data.demo.DEMO_SERVERS
 import io.github.aacero.strata.data.demo.DemoFleetPoller
 import io.github.aacero.strata.data.model.RequestItem
@@ -42,6 +50,9 @@ data class DashboardUiState(
     val showSettingsScreen: Boolean = false,
     val activeSheet: ActiveSheet? = null,
     val selectedPage: Int = 0, // 0 = Fleet (when 2+ servers) or Node 0 (when 1 server)
+    val alertsEnabled: Boolean = false,
+    val thermalThresholdC: Int = 82,
+    val alertIntervalMin: Int = 15,
     val toastMessage: String? = null,
     val loaded: Boolean = false,
 ) {
@@ -55,8 +66,9 @@ data class DashboardUiState(
 }
 
 class DashboardViewModel(
+    application: Application,
     private val repository: ServerRepository,
-) : ViewModel() {
+) : AndroidViewModel(application) {
 
     private val _state = MutableStateFlow(DashboardUiState())
     val state: StateFlow<DashboardUiState> = _state.asStateFlow()
@@ -64,6 +76,7 @@ class DashboardViewModel(
     private var dataSource: FleetDataSource? = null
     private var dataSourceKey: String? = null
     private val pollMutex = Mutex()
+    private var lastWidgetPushMs = 0L
 
     init {
         viewModelScope.launch {
@@ -87,6 +100,12 @@ class DashboardViewModel(
                     _state.update { it.copy(snapshots = emptyList(), selectedPage = 0) }
                 }
 
+                AlertScheduler.sync(
+                    context = getApplication(),
+                    enabled = stored.alertsEnabled && !effectiveDemo && stored.servers.isNotEmpty(),
+                    intervalMinutes = stored.alertIntervalMin,
+                )
+
                 _state.update { current ->
                     val maxPage = if (activeList.size > 1) activeList.size else 0
                     current.copy(
@@ -95,6 +114,9 @@ class DashboardViewModel(
                         demoMode = effectiveDemo,
                         pollIntervalSec = stored.pollIntervalSec,
                         showTailPanel = stored.showTailPanel,
+                        alertsEnabled = stored.alertsEnabled,
+                        thermalThresholdC = stored.thermalThresholdC,
+                        alertIntervalMin = stored.alertIntervalMin,
                         selectedPage = current.selectedPage.coerceIn(0, maxPage),
                         loaded = true,
                     )
@@ -136,6 +158,13 @@ class DashboardViewModel(
             if (userInitiated) _state.update { it.copy(isRefreshing = true) }
             val result = src.pollAll()
             _state.update { it.copy(snapshots = result, isRefreshing = false) }
+            val nowMs = System.currentTimeMillis()
+            if (userInitiated || nowMs - lastWidgetPushMs >= 10_000L) {
+                lastWidgetPushMs = nowMs
+                val summary = WidgetSummary.fromSnapshots(result, _state.value.demoMode)
+                repository.saveWidgetSummary(summary)
+                runCatching { StrataFleetWidget().updateAll(getApplication()) }
+            }
         } finally {
             pollMutex.unlock()
         }
@@ -152,6 +181,33 @@ class DashboardViewModel(
     fun setDemoMode(enabled: Boolean) {
         viewModelScope.launch { repository.setDemoMode(enabled) }
     }
+
+    fun setAlertsEnabled(enabled: Boolean) {
+        viewModelScope.launch { repository.setAlertsEnabled(enabled) }
+    }
+
+    fun setThermalThresholdC(tempC: Int) {
+        viewModelScope.launch { repository.setThermalThresholdC(tempC) }
+    }
+
+    fun setAlertIntervalMin(minutes: Int) {
+        viewModelScope.launch { repository.setAlertIntervalMin(minutes) }
+    }
+
+    fun sendTestAlert() {
+        val ctx = getApplication<Application>()
+        AlertNotifier.ensureChannel(ctx)
+        AlertNotifier.notify(
+            ctx,
+            id = 9999,
+            title = "STRATA test alert",
+            body = "Offline and thermal notifications are active (threshold ${_state.value.thermalThresholdC}°C).",
+        )
+        _state.update { it.copy(toastMessage = "Sent test notification") }
+    }
+
+    fun exportToml(): String =
+        TomlServerExporter.export(_state.value.configuredServers, _state.value.pollIntervalSec)
 
     fun toggleTailPanel() {
         val next = !_state.value.showTailPanel
@@ -248,10 +304,13 @@ class DashboardViewModel(
         }
     }
 
-    class Factory(private val repository: ServerRepository) : ViewModelProvider.Factory {
+    class Factory(
+        private val application: Application,
+        private val repository: ServerRepository,
+    ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return DashboardViewModel(repository) as T
+            return DashboardViewModel(application, repository) as T
         }
     }
 }

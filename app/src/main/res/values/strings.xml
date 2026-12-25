@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">STRATA</string>
+    <string name="widget_description">Live fleet status, decode throughput, peak GPU temp, and power</string>
 </resources>

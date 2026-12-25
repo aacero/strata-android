@@ -6,22 +6,80 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import io.github.aacero.strata.data.model.ServerConfig
+import io.github.aacero.strata.data.model.StrataSnapshot
+import io.github.aacero.strata.data.model.doubleVal
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 private val Context.strataDataStore: DataStore<Preferences> by preferencesDataStore(name = "strata_prefs")
+
+@Serializable
+data class WidgetNodeEntry(
+    val name: String,
+    val backend: String,
+    val connected: Boolean,
+    val busy: Boolean,
+    val tokS: Double = 0.0,
+    val tempC: Double? = null,
+)
+
+@Serializable
+data class WidgetSummary(
+    val onlineCount: Int = 0,
+    val totalCount: Int = 0,
+    val busyCount: Int = 0,
+    val totalTokS: Double = 0.0,
+    val peakTempC: Double? = null,
+    val totalPowerW: Double? = null,
+    val demoMode: Boolean = false,
+    val updatedAtSec: Double = 0.0,
+    val nodes: List<WidgetNodeEntry> = emptyList(),
+) {
+    companion object {
+        fun fromSnapshots(snapshots: List<StrataSnapshot>, demoMode: Boolean): WidgetSummary {
+            val online = snapshots.filter { it.connected }
+            val temps = online.mapNotNull { it.sysfsGpu?.tempC ?: it.hardware.doubleVal("gpu_temp") }
+            val powers = online.mapNotNull { it.sysfsGpu?.powerW ?: it.hardware.doubleVal("gpu_power") }
+            return WidgetSummary(
+                onlineCount = online.size,
+                totalCount = snapshots.size,
+                busyCount = online.count { it.isBusy },
+                totalTokS = online.sumOf { it.live.doubleVal("tok_s") ?: 0.0 },
+                peakTempC = temps.maxOrNull(),
+                totalPowerW = if (powers.isNotEmpty()) powers.sum() else null,
+                demoMode = demoMode,
+                updatedAtSec = System.currentTimeMillis() / 1000.0,
+                nodes = snapshots.take(6).map { s ->
+                    WidgetNodeEntry(
+                        name = s.serverName,
+                        backend = s.backend.displayLabel,
+                        connected = s.connected,
+                        busy = s.connected && s.isBusy,
+                        tokS = s.live.doubleVal("tok_s") ?: 0.0,
+                        tempC = s.sysfsGpu?.tempC ?: s.hardware.doubleVal("gpu_temp"),
+                    )
+                },
+            )
+        }
+    }
+}
 
 data class StoredSettings(
     val servers: List<ServerConfig> = emptyList(),
     val pollIntervalSec: Float = 1.0f,
     val demoMode: Boolean = true,
     val showTailPanel: Boolean = true,
+    val alertsEnabled: Boolean = false,
+    val thermalThresholdC: Int = 82,
+    val alertIntervalMin: Int = 15,
 )
 
 class ServerRepository(
@@ -34,9 +92,15 @@ class ServerRepository(
     private val keyInterval = floatPreferencesKey("poll_interval_sec")
     private val keyDemo = booleanPreferencesKey("demo_mode")
     private val keyShowTail = booleanPreferencesKey("show_tail_panel")
+    private val keyAlertsEnabled = booleanPreferencesKey("alerts_enabled")
+    private val keyThermalThreshold = intPreferencesKey("thermal_threshold_c")
+    private val keyAlertIntervalMin = intPreferencesKey("alert_interval_min")
+    private val keyWidgetSummary = stringPreferencesKey("widget_summary_json")
 
     private fun apiKeyPref(serverId: String) = stringPreferencesKey("tok_api_$serverId")
     private fun agentKeyPref(serverId: String) = stringPreferencesKey("tok_agent_$serverId")
+    private fun offlineStatePref(serverId: String) = booleanPreferencesKey("alert_offline_$serverId")
+    private fun thermalStatePref(serverId: String) = booleanPreferencesKey("alert_thermal_$serverId")
 
     val settingsFlow: Flow<StoredSettings> = context.strataDataStore.data.map { prefs ->
         val serversJson = prefs[keyServers]
@@ -51,8 +115,13 @@ class ServerRepository(
             pollIntervalSec = prefs[keyInterval] ?: 1.0f,
             demoMode = prefs[keyDemo] ?: demoDefault,
             showTailPanel = prefs[keyShowTail] ?: true,
+            alertsEnabled = prefs[keyAlertsEnabled] ?: false,
+            thermalThresholdC = prefs[keyThermalThreshold] ?: 82,
+            alertIntervalMin = prefs[keyAlertIntervalMin] ?: 15,
         )
     }
+
+    suspend fun getSettings(): StoredSettings = settingsFlow.first()
 
     suspend fun saveServers(servers: List<ServerConfig>) {
         context.strataDataStore.edit { prefs ->
@@ -107,6 +176,8 @@ class ServerRepository(
             prefs[keyServers] = json.encodeToString(current)
             prefs.remove(apiKeyPref(serverId))
             prefs.remove(agentKeyPref(serverId))
+            prefs.remove(offlineStatePref(serverId))
+            prefs.remove(thermalStatePref(serverId))
         }
     }
 
@@ -145,5 +216,41 @@ class ServerRepository(
 
     suspend fun setShowTailPanel(show: Boolean) {
         context.strataDataStore.edit { it[keyShowTail] = show }
+    }
+
+    suspend fun setAlertsEnabled(enabled: Boolean) {
+        context.strataDataStore.edit { it[keyAlertsEnabled] = enabled }
+    }
+
+    suspend fun setThermalThresholdC(tempC: Int) {
+        context.strataDataStore.edit { it[keyThermalThreshold] = tempC.coerceIn(60, 105) }
+    }
+
+    suspend fun setAlertIntervalMin(minutes: Int) {
+        context.strataDataStore.edit { it[keyAlertIntervalMin] = minutes.coerceIn(15, 180) }
+    }
+
+    suspend fun getAlertFlags(serverId: String): Pair<Boolean, Boolean> {
+        val prefs = context.strataDataStore.data.first()
+        return (prefs[offlineStatePref(serverId)] ?: false) to (prefs[thermalStatePref(serverId)] ?: false)
+    }
+
+    suspend fun setAlertFlags(serverId: String, offline: Boolean, thermal: Boolean) {
+        context.strataDataStore.edit { prefs ->
+            prefs[offlineStatePref(serverId)] = offline
+            prefs[thermalStatePref(serverId)] = thermal
+        }
+    }
+
+    suspend fun saveWidgetSummary(summary: WidgetSummary) {
+        context.strataDataStore.edit { prefs ->
+            prefs[keyWidgetSummary] = json.encodeToString(summary)
+        }
+    }
+
+    suspend fun loadWidgetSummary(): WidgetSummary {
+        val prefs = context.strataDataStore.data.first()
+        val raw = prefs[keyWidgetSummary] ?: return WidgetSummary()
+        return runCatching { json.decodeFromString<WidgetSummary>(raw) }.getOrDefault(WidgetSummary())
     }
 }

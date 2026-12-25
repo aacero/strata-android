@@ -1,7 +1,13 @@
 package io.github.aacero.strata.ui.screens
 
+import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import io.github.aacero.strata.alerts.AlertNotifier
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -26,7 +32,9 @@ import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -86,11 +94,29 @@ fun ServerSettingsScreen(
     var editingServer by remember { mutableStateOf<ServerConfig?>(null) }
     var showAddDialog by remember { mutableStateOf(false) }
     var showTomlDialog by remember { mutableStateOf(false) }
+    var showExportDialog by remember { mutableStateOf(false) }
+    var exportText by remember { mutableStateOf("") }
     var tomlText by remember { mutableStateOf("") }
     var tomlError by remember { mutableStateOf<String?>(null) }
     var tomlWarnings by remember { mutableStateOf<List<String>>(emptyList()) }
 
     val context = LocalContext.current
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) viewModel.setAlertsEnabled(true)
+    }
+    val saveTomlLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use {
+                    it.write(exportText)
+                }
+            }
+        }
+    }
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             runCatching {
@@ -158,14 +184,83 @@ fun ServerSettingsScreen(
                 }
             }
 
+            SectionCard(title = "Offline & Thermal Alerts") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Background Alerts", color = StrataColors.TextPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+                        Text("Notify on node offline/recovery or GPU overheating (also refreshes widget)", color = StrataColors.TextMuted, fontSize = 11.sp)
+                    }
+                    Switch(
+                        checked = state.alertsEnabled,
+                        onCheckedChange = { enable ->
+                            if (enable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !AlertNotifier.hasPermission(context)) {
+                                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                viewModel.setAlertsEnabled(enable)
+                            }
+                        },
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Text("GPU Thermal Threshold", color = StrataColors.TextMuted, fontSize = 11.sp)
+                Spacer(Modifier.height(4.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(75, 80, 82, 85, 90).forEach { tempC ->
+                        FilterChip(
+                            selected = state.thermalThresholdC == tempC,
+                            onClick = { viewModel.setThermalThresholdC(tempC) },
+                            label = { Text("${tempC}°C", style = MonoMetric.copy(fontSize = 11.sp)) },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text("Check Interval", color = StrataColors.TextMuted, fontSize = 11.sp)
+                Spacer(Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(15, 30, 60).forEach { mins ->
+                        FilterChip(
+                            selected = state.alertIntervalMin == mins,
+                            onClick = { viewModel.setAlertIntervalMin(mins) },
+                            label = { Text("${mins}m", style = MonoMetric.copy(fontSize = 11.sp)) },
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                    OutlinedButton(onClick = {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !AlertNotifier.hasPermission(context)) {
+                            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                            viewModel.sendTestAlert()
+                        }
+                    }) {
+                        Icon(Icons.Default.NotificationsActive, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Test", fontSize = 11.sp)
+                    }
+                }
+            }
+
             SectionCard(
                 title = "Configured Servers (${state.configuredServers.size})",
                 trailing = {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (state.configuredServers.isNotEmpty()) {
+                            OutlinedButton(onClick = {
+                                exportText = viewModel.exportToml()
+                                showExportDialog = true
+                            }) {
+                                Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Export", fontSize = 11.sp)
+                            }
+                        }
                         OutlinedButton(onClick = { showTomlDialog = true }) {
                             Icon(Icons.Default.FileUpload, contentDescription = null, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("TOML", fontSize = 11.sp)
+                            Text("Import", fontSize = 11.sp)
                         }
                         Button(
                             onClick = { showAddDialog = true },
@@ -271,6 +366,46 @@ fun ServerSettingsScreen(
                 viewModel.upsertServer(cfg, newKey, clearKey, newAgentTok, clearAgentTok)
                 showAddDialog = false
                 editingServer = null
+            },
+        )
+    }
+
+    if (showExportDialog) {
+        AlertDialog(
+            onDismissRequest = { showExportDialog = false },
+            containerColor = StrataColors.Surface,
+            title = { Text("Export servers.toml", color = StrataColors.TextPrimary) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Bearer tokens are intentionally omitted (encrypted in Android Keystore).",
+                        color = StrataColors.TextMuted,
+                        fontSize = 11.sp,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newPlainText("servers.toml", exportText))
+                        }) {
+                            Text("Copy")
+                        }
+                        OutlinedButton(onClick = { saveTomlLauncher.launch("servers.toml") }) {
+                            Text("Save File")
+                        }
+                    }
+                    OutlinedTextField(
+                        value = exportText,
+                        onValueChange = {},
+                        readOnly = true,
+                        textStyle = MonoMetric.copy(fontSize = 10.5.sp),
+                        minLines = 8,
+                        maxLines = 14,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = { showExportDialog = false }) { Text("Done") }
             },
         )
     }
