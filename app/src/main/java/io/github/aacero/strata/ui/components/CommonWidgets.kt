@@ -3,6 +3,7 @@ package io.github.aacero.strata.ui.components
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -195,8 +196,11 @@ fun SparklineRow(
     maxColor: Color,
     accentColor: Color,
     modifier: Modifier = Modifier,
+    height: Dp = 22.dp,
+    onClick: (() -> Unit)? = null,
 ) {
-    Column(modifier = modifier.fillMaxWidth()) {
+    val clickMod = if (onClick != null) modifier.clickable(onClick = onClick) else modifier
+    Column(modifier = clickMod.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -236,7 +240,7 @@ fun SparklineRow(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(22.dp)
+                .height(height)
                 .clip(RoundedCornerShape(4.dp))
                 .background(StrataColors.Background),
         ) {

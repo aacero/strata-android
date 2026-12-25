@@ -55,6 +55,7 @@ fun NodeDetailScreen(
     snap: StrataSnapshot,
     showTailPanel: Boolean,
     onRequestClick: (RequestItem) -> Unit,
+    onChartClick: (title: String, data: List<Float>, unit: String, minColor: androidx.compose.ui.graphics.Color, maxColor: androidx.compose.ui.graphics.Color, accentColor: androidx.compose.ui.graphics.Color) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
@@ -82,7 +83,7 @@ fun NodeDetailScreen(
                     modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    SparklinesCard(snap, Modifier.weight(1f).fillMaxHeight())
+                    SparklinesCard(snap, onChartClick = onChartClick, Modifier.weight(1f).fillMaxHeight())
                     HardwareCard(snap, Modifier.weight(1f).fillMaxHeight())
                 }
                 Row(
@@ -96,7 +97,7 @@ fun NodeDetailScreen(
             } else {
                 LiveInferenceCard(snap)
                 if (showTailPanel) EngineDetailTailCard(snap)
-                SparklinesCard(snap)
+                SparklinesCard(snap, onChartClick = onChartClick)
                 HardwareCard(snap)
                 SpeculationCard(snap)
                 ConvCacheCard(snap)
@@ -376,17 +377,39 @@ private fun EngineDetailTailCard(snap: StrataSnapshot, modifier: Modifier = Modi
 }
 
 @Composable
-private fun SparklinesCard(snap: StrataSnapshot, modifier: Modifier = Modifier) {
-    SectionCard(title = "Live Trends (60–90s)", modifier = modifier) {
+private fun SparklinesCard(
+    snap: StrataSnapshot,
+    onChartClick: (String, List<Float>, String, androidx.compose.ui.graphics.Color, androidx.compose.ui.graphics.Color, androidx.compose.ui.graphics.Color) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    SectionCard(title = "Live Trends (tap chart to expand)", modifier = modifier) {
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            SparklineRow("Decode", snap.histTokS, "tok/s", StrataColors.BlueDark, StrataColors.Green, StrataColors.Green)
-            SparklineRow("GPU", snap.histGpuUtil, "%", StrataColors.Blue, StrataColors.Purple, StrataColors.Purple)
-            SparklineRow("Power", snap.histGpuPower, "W", StrataColors.Amber, StrataColors.Red, StrataColors.Amber)
-            SparklineRow("Temp", snap.histGpuTemp, "°C", StrataColors.Green, StrataColors.Red, StrataColors.Red)
+            SparklineRow(
+                "Decode", snap.histTokS, "tok/s", StrataColors.BlueDark, StrataColors.Green, StrataColors.Green,
+                onClick = { onChartClick("${snap.serverName} · Decode Throughput", snap.histTokS, "tok/s", StrataColors.BlueDark, StrataColors.Green, StrataColors.Green) },
+            )
+            SparklineRow(
+                "GPU", snap.histGpuUtil, "%", StrataColors.Blue, StrataColors.Purple, StrataColors.Purple,
+                onClick = { onChartClick("${snap.serverName} · GPU Utilization", snap.histGpuUtil, "%", StrataColors.Blue, StrataColors.Purple, StrataColors.Purple) },
+            )
+            SparklineRow(
+                "Power", snap.histGpuPower, "W", StrataColors.Amber, StrataColors.Red, StrataColors.Amber,
+                onClick = { onChartClick("${snap.serverName} · GPU Power", snap.histGpuPower, "W", StrataColors.Amber, StrataColors.Red, StrataColors.Amber) },
+            )
+            SparklineRow(
+                "Temp", snap.histGpuTemp, "°C", StrataColors.Green, StrataColors.Red, StrataColors.Red,
+                onClick = { onChartClick("${snap.serverName} · GPU Temperature", snap.histGpuTemp, "°C", StrataColors.Green, StrataColors.Red, StrataColors.Red) },
+            )
             if (snap.histGttGib.size >= 2) {
-                SparklineRow("GTT", snap.histGttGib, "GiB", StrataColors.Cyan, StrataColors.Amber, StrataColors.Cyan)
+                SparklineRow(
+                    "GTT", snap.histGttGib, "GiB", StrataColors.Cyan, StrataColors.Amber, StrataColors.Cyan,
+                    onClick = { onChartClick("${snap.serverName} · Unified GTT Pool", snap.histGttGib, "GiB", StrataColors.Cyan, StrataColors.Amber, StrataColors.Cyan) },
+                )
             } else {
-                SparklineRow("RAM", snap.histRamGib, "GiB", StrataColors.Cyan, StrataColors.Amber, StrataColors.Cyan)
+                SparklineRow(
+                    "RAM", snap.histRamGib, "GiB", StrataColors.Cyan, StrataColors.Amber, StrataColors.Cyan,
+                    onClick = { onChartClick("${snap.serverName} · System RAM", snap.histRamGib, "GiB", StrataColors.Cyan, StrataColors.Amber, StrataColors.Cyan) },
+                )
             }
         }
     }

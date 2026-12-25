@@ -61,6 +61,7 @@ import io.github.aacero.strata.ui.screens.FleetOverviewScreen
 import io.github.aacero.strata.ui.screens.NodeDetailScreen
 import io.github.aacero.strata.ui.screens.ServerSettingsScreen
 import io.github.aacero.strata.ui.sheets.EventsSheet
+import io.github.aacero.strata.ui.sheets.ExpandedChartSheet
 import io.github.aacero.strata.ui.sheets.HelpSheet
 import io.github.aacero.strata.ui.sheets.PollSettingsSheet
 import io.github.aacero.strata.ui.sheets.RequestDetailSheet
@@ -175,8 +176,21 @@ fun MainScreen(viewModel: DashboardViewModel) {
                         if (state.isMulti && page == 0) {
                             FleetOverviewScreen(
                                 snapshots = state.snapshots,
+                                fleetHistTokS = state.fleetHistTokS,
                                 onSelectNode = { idx ->
                                     scope.launch { pagerState.animateScrollToPage(idx + 1) }
+                                },
+                                onExpandChart = {
+                                    viewModel.openSheet(
+                                        ActiveSheet.ExpandedChart(
+                                            title = "Fleet · Total Decode Throughput",
+                                            data = state.fleetHistTokS,
+                                            unit = "tok/s",
+                                            minColor = StrataColors.BlueDark,
+                                            maxColor = StrataColors.Green,
+                                            accentColor = StrataColors.Green,
+                                        )
+                                    )
                                 },
                             )
                         } else {
@@ -187,6 +201,9 @@ fun MainScreen(viewModel: DashboardViewModel) {
                                     snap = snap,
                                     showTailPanel = state.showTailPanel,
                                     onRequestClick = { viewModel.openSheet(ActiveSheet.RequestDetail(it)) },
+                                    onChartClick = { title, data, unit, minC, maxC, accentC ->
+                                        viewModel.openSheet(ActiveSheet.ExpandedChart(title, data, unit, minC, maxC, accentC))
+                                    },
                                 )
                             }
                         }
@@ -198,6 +215,15 @@ fun MainScreen(viewModel: DashboardViewModel) {
 
     when (val sheet = state.activeSheet) {
         is ActiveSheet.RequestDetail -> RequestDetailSheet(sheet.item, onDismiss = { viewModel.dismissSheet() })
+        is ActiveSheet.ExpandedChart -> ExpandedChartSheet(
+            title = sheet.title,
+            data = sheet.data,
+            unit = sheet.unit,
+            minColor = sheet.minColor,
+            maxColor = sheet.maxColor,
+            accentColor = sheet.accentColor,
+            onDismiss = { viewModel.dismissSheet() },
+        )
         ActiveSheet.Events -> EventsSheet(state.currentSnapshot?.events.orEmpty(), onDismiss = { viewModel.dismissSheet() })
         ActiveSheet.Help -> HelpSheet(onDismiss = { viewModel.dismissSheet() })
         ActiveSheet.PollSettings -> PollSettingsSheet(

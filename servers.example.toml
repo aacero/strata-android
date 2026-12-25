@@ -1,0 +1,34 @@
+# Example HTTPS Tailnet fleet configuration for strata-android
+# Import via: Settings → Import (paste directly or pick this file)
+# Export/back up via: Settings → Export
+#
+# Note: strata-android is HTTPS-only (no cleartext http://).
+# Expose local services over Tailscale MagicDNS TLS using `tailscale serve`.
+
+interval = 1.0
+
+[[servers]]
+name = "strix-01"
+url = "https://strix-01.tailnet.ts.net:8441"
+backend = "auto" # auto | strata | llamacpp | vllm | ollama
+gpu_agent = "https://strix-01.tailnet.ts.net:8449"
+
+[[servers]]
+name = "llama-box"
+url = "https://llama-box.tailnet.ts.net:8441"
+backend = "llamacpp"
+gpu_agent = "https://llama-box.tailnet.ts.net:8449"
+# If the server requires --api-key, paste the Bearer token in Settings after importing.
+# Desktop strata-tui fields (api_key_env / api_key_file) are ignored on Android.
+
+[[servers]]
+name = "llama-ollama"
+url = "https://llama-box.tailnet.ts.net:8434"
+backend = "ollama"
+gpu_agent = "https://llama-box.tailnet.ts.net:8449"
+
+[[servers]]
+name = "rtx-box"
+url = "https://rtx-box.tailnet.ts.net:8441"
+backend = "strata"
+# Omit gpu_agent when monitoring purely via the engine's HTTP API.

@@ -1,6 +1,9 @@
 package io.github.aacero.strata.ui.sheets
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -11,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -21,9 +25,18 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.max
 import io.github.aacero.strata.data.model.APP_ACRONYM
 import io.github.aacero.strata.data.model.ActiveRequest
 import io.github.aacero.strata.data.model.ActivityEvent
@@ -200,6 +213,143 @@ fun HelpSheet(onDismiss: () -> Unit) {
             )
             Spacer(Modifier.height(20.dp))
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun ExpandedChartSheet(
+    title: String,
+    data: List<Float>,
+    unit: String,
+    minColor: Color,
+    maxColor: Color,
+    accentColor: Color,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = StrataColors.Surface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(title, color = StrataColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text("${data.size} samples", style = MonoMetric.copy(color = StrataColors.TextMuted, fontSize = 11.sp))
+            }
+
+            if (data.isEmpty()) {
+                Text("No samples recorded yet.", color = StrataColors.TextMuted, fontSize = 12.5.sp)
+            } else {
+                val cur = data.last()
+                val avg = data.average()
+                val peak = data.max()
+                val low = data.min()
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ChartStatTile("CUR", String.format(Locale.US, "%.1f %s", cur, unit), accentColor, Modifier.weight(1f))
+                    ChartStatTile("AVG", String.format(Locale.US, "%.1f", avg), StrataColors.TextPrimary, Modifier.weight(1f))
+                    ChartStatTile("PEAK", String.format(Locale.US, "%.1f", peak), maxColor, Modifier.weight(1f))
+                    ChartStatTile("MIN", String.format(Locale.US, "%.1f", low), StrataColors.TextSecondary, Modifier.weight(1f))
+                }
+
+                val span = max(0.001f, peak - low)
+                val paddedMin = (low - span * 0.1f).coerceAtLeast(0f)
+                val paddedMax = max(peak + span * 0.1f, paddedMin + 1f)
+                val range = paddedMax - paddedMin
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(190.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(StrataColors.Background)
+                        .padding(10.dp),
+                ) {
+                    Canvas(modifier = Modifier.fillMaxWidth().height(170.dp)) {
+                        // Subtle horizontal gridlines
+                        listOf(0f, 0.25f, 0.5f, 0.75f, 1f).forEach { frac ->
+                            val y = size.height * frac
+                            drawLine(
+                                color = StrataColors.Border.copy(alpha = 0.55f),
+                                start = Offset(0f, y),
+                                end = Offset(size.width, y),
+                                strokeWidth = 1.dp.toPx(),
+                            )
+                        }
+                        if (data.size == 1) {
+                            val norm = ((data[0] - paddedMin) / range).coerceIn(0f, 1f)
+                            val y = size.height - norm * size.height
+                            drawLine(maxColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 2.5.dp.toPx())
+                        } else {
+                            val stepX = size.width / (data.size - 1)
+                            val linePath = Path()
+                            val fillPath = Path()
+                            data.forEachIndexed { i, v ->
+                                val x = i * stepX
+                                val norm = ((v - paddedMin) / range).coerceIn(0f, 1f)
+                                val y = size.height - norm * (size.height - 4.dp.toPx()) - 2.dp.toPx()
+                                if (i == 0) {
+                                    linePath.moveTo(x, y)
+                                    fillPath.moveTo(x, size.height)
+                                    fillPath.lineTo(x, y)
+                                } else {
+                                    linePath.lineTo(x, y)
+                                    fillPath.lineTo(x, y)
+                                }
+                                if (i == data.lastIndex) {
+                                    fillPath.lineTo(x, size.height)
+                                    fillPath.close()
+                                }
+                            }
+                            drawPath(
+                                path = fillPath,
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(maxColor.copy(alpha = 0.34f), minColor.copy(alpha = 0.04f)),
+                                ),
+                            )
+                            drawPath(
+                                path = linePath,
+                                brush = Brush.horizontalGradient(colors = listOf(minColor, maxColor)),
+                                style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                            )
+                        }
+                    }
+                    Text(
+                        String.format(Locale.US, "%.1f %s", paddedMax, unit),
+                        style = MonoMetric.copy(color = StrataColors.TextSubtle, fontSize = 9.5.sp),
+                        modifier = Modifier.align(Alignment.TopEnd),
+                    )
+                    Text(
+                        String.format(Locale.US, "%.1f %s", paddedMin, unit),
+                        style = MonoMetric.copy(color = StrataColors.TextSubtle, fontSize = 9.5.sp),
+                        modifier = Modifier.align(Alignment.BottomEnd),
+                    )
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun ChartStatTile(label: String, value: String, valueColor: Color, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(StrataColors.Background)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+    ) {
+        Text(label, color = StrataColors.TextMuted, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+        Text(value, style = MonoMetric.copy(color = valueColor, fontWeight = FontWeight.Bold, fontSize = 11.5.sp), maxLines = 1)
     }
 }
 

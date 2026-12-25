@@ -40,6 +40,7 @@ import io.github.aacero.strata.data.model.intVal
 import io.github.aacero.strata.data.model.strVal
 import io.github.aacero.strata.ui.components.KeyValueRow
 import io.github.aacero.strata.ui.components.SectionCard
+import io.github.aacero.strata.ui.components.SparklineRow
 import io.github.aacero.strata.ui.components.StatusBadge
 import io.github.aacero.strata.ui.theme.MonoMetric
 import io.github.aacero.strata.ui.theme.StrataColors
@@ -48,7 +49,9 @@ import java.util.Locale
 @Composable
 fun FleetOverviewScreen(
     snapshots: List<StrataSnapshot>,
+    fleetHistTokS: List<Float>,
     onSelectNode: (Int) -> Unit,
+    onExpandChart: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
@@ -75,6 +78,19 @@ fun FleetOverviewScreen(
                 FleetThroughputCard(snapshots)
                 FleetHardwareCard(snapshots)
                 FleetCacheCard(snapshots)
+            }
+
+            SectionCard(title = "Fleet Decode Trend (tap to expand)") {
+                SparklineRow(
+                    title = "Total",
+                    data = fleetHistTokS,
+                    unit = "tok/s",
+                    minColor = StrataColors.BlueDark,
+                    maxColor = StrataColors.Green,
+                    accentColor = StrataColors.Green,
+                    height = 30.dp,
+                    onClick = onExpandChart,
+                )
             }
 
             SectionCard(title = "Inference Servers (tap to inspect)") {

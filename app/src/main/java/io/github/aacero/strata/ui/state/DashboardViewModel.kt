@@ -21,7 +21,10 @@ import io.github.aacero.strata.data.model.StrataSnapshot
 import io.github.aacero.strata.data.network.ConnectionTestResult
 import io.github.aacero.strata.data.network.FleetDataSource
 import io.github.aacero.strata.data.network.FleetPoller
+import io.github.aacero.strata.data.network.MAX_HISTORY_POINTS
 import io.github.aacero.strata.data.network.ServerPoller
+import io.github.aacero.strata.data.model.doubleVal
+import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -33,6 +36,14 @@ import kotlinx.coroutines.sync.withLock
 
 sealed interface ActiveSheet {
     data class RequestDetail(val item: RequestItem) : ActiveSheet
+    data class ExpandedChart(
+        val title: String,
+        val data: List<Float>,
+        val unit: String,
+        val minColor: Color,
+        val maxColor: Color,
+        val accentColor: Color,
+    ) : ActiveSheet
     data object Events : ActiveSheet
     data object Help : ActiveSheet
     data object PollSettings : ActiveSheet
@@ -42,6 +53,7 @@ data class DashboardUiState(
     val configuredServers: List<ServerConfig> = emptyList(),
     val activeServers: List<ServerConfig> = emptyList(),
     val snapshots: List<StrataSnapshot> = emptyList(),
+    val fleetHistTokS: List<Float> = emptyList(),
     val demoMode: Boolean = true,
     val paused: Boolean = false,
     val pollIntervalSec: Float = 1.0f,
@@ -76,6 +88,7 @@ class DashboardViewModel(
     private var dataSource: FleetDataSource? = null
     private var dataSourceKey: String? = null
     private val pollMutex = Mutex()
+    private val fleetTokHistory = ArrayDeque<Float>(MAX_HISTORY_POINTS)
     private var lastWidgetPushMs = 0L
 
     init {
@@ -97,7 +110,8 @@ class DashboardViewModel(
                     } else {
                         null
                     }
-                    _state.update { it.copy(snapshots = emptyList(), selectedPage = 0) }
+                    fleetTokHistory.clear()
+                    _state.update { it.copy(snapshots = emptyList(), fleetHistTokS = emptyList(), selectedPage = 0) }
                 }
 
                 AlertScheduler.sync(
@@ -157,7 +171,10 @@ class DashboardViewModel(
         try {
             if (userInitiated) _state.update { it.copy(isRefreshing = true) }
             val result = src.pollAll()
-            _state.update { it.copy(snapshots = result, isRefreshing = false) }
+            val aggTok = result.filter { it.connected }.sumOf { it.live.doubleVal("tok_s") ?: 0.0 }.toFloat()
+            if (fleetTokHistory.size >= MAX_HISTORY_POINTS) fleetTokHistory.removeFirst()
+            fleetTokHistory.addLast(aggTok)
+            _state.update { it.copy(snapshots = result, fleetHistTokS = fleetTokHistory.toList(), isRefreshing = false) }
             val nowMs = System.currentTimeMillis()
             if (userInitiated || nowMs - lastWidgetPushMs >= 10_000L) {
                 lastWidgetPushMs = nowMs
