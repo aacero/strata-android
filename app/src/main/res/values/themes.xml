@@ -1,0 +1,9 @@
+<resources>
+    <style name="Theme.Strata" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/strata_bg</item>
+        <item name="android:colorBackground">@color/strata_bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+    <color name="strata_bg">#0D1117</color>
+</resources>
