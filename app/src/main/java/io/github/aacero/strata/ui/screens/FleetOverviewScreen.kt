@@ -197,7 +197,7 @@ private fun FleetHardwareCard(snapshots: List<StrataSnapshot>, modifier: Modifie
         }
 
         val pwrStr = if (powers.isNotEmpty()) {
-            String.format(Locale.US, "%.1f W (peak %.0f W)", powers.sum(), powers.max())
+            String.format(Locale.US, "%.1f W tot (max %.0f W)", powers.sum(), powers.max())
         } else "—"
         KeyValueRow("Power", pwrStr, valueColor = StrataColors.Amber, boldValue = powers.isNotEmpty(), labelWidth = 60.dp)
 
