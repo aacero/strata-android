@@ -208,7 +208,7 @@ private fun FleetHardwareCard(snapshots: List<StrataSnapshot>, modifier: Modifie
             }
             else -> {
                 gpuMemLabel = "GTT"
-                gpuMemStr = "— (add gpu-agent)"
+                gpuMemStr = if (online.any { it.gpuSource == "gpu-agent" }) "— (shared w/ Sys RAM)" else "— (add gpu-agent)"
             }
         }
         KeyValueRow(gpuMemLabel, gpuMemStr, labelWidth = 60.dp)

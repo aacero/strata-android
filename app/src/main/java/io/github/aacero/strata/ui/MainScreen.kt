@@ -1,5 +1,6 @@
 package io.github.aacero.strata.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -107,6 +108,11 @@ fun MainScreen(viewModel: DashboardViewModel) {
 
     LaunchedEffect(pagerState.currentPage) {
         viewModel.selectPage(pagerState.currentPage)
+    }
+
+    // Back from a Node detail page returns to Fleet Overview instead of exiting the app.
+    BackHandler(enabled = state.isMulti && pagerState.currentPage > 0) {
+        scope.launch { pagerState.animateScrollToPage(0) }
     }
 
     Scaffold(

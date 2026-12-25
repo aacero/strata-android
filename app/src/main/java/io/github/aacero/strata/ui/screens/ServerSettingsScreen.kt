@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import io.github.aacero.strata.alerts.AlertNotifier
@@ -127,6 +128,10 @@ fun ServerSettingsScreen(
                 showTomlDialog = true
             }
         }
+    }
+
+    BackHandler(enabled = !showAddDialog && editingServer == null && !showTomlDialog && !showExportDialog) {
+        onBack()
     }
 
     Scaffold(

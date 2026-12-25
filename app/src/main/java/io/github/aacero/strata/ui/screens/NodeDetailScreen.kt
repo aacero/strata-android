@@ -465,9 +465,14 @@ private fun HardwareCard(snap: StrataSnapshot, modifier: Modifier = Modifier) {
             }
             else -> {
                 val vfree = snap.engine.doubleVal("vram_free_mib")
+                val fallbackMsg = if (snap.gpuSource == "gpu-agent") {
+                    "— (shared w/ Sys RAM)"
+                } else {
+                    "— (add gpu-agent)"
+                }
                 KeyValueRow(
                     "GPU Mem",
-                    if (vfree != null) "Engine free ${Formatters.fmtMibAuto(vfree)}" else "— (add gpu-agent)",
+                    if (vfree != null) "Engine free ${Formatters.fmtMibAuto(vfree)}" else fallbackMsg,
                     valueColor = if (vfree != null) StrataColors.Cyan else StrataColors.TextSubtle,
                 )
             }
