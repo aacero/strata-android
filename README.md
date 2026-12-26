@@ -2,7 +2,7 @@
 
 **S**erver **T**elemetry, **R**untime & **A**I **T**hroughput **A**nalyzer — native Android (Kotlin + Jetpack Compose) companion to [`strata-tui`](https://github.com/aacero/strata-tui).
 
-Real-time, foldable-first dashboard for monitoring one or many inference servers over **HTTPS** on your Tailnet — supporting **Strata**, **`llama.cpp` (`llama-server`)**, **`vLLM` / `SGLang`**, and **`Ollama`** with automatic backend detection and optional [`strata-gpu-agent`](https://github.com/aacero/strata-tui#optional-remote---gpu-agent-amd-strix-halo--intel-igpu--nvidia--macos--host-telemetry) hardware telemetry.
+Real-time, tablet- and foldable-first dashboard for monitoring one or many inference servers over **HTTPS** on your Tailnet — supporting **Strata**, **`llama.cpp` (`llama-server`)**, **`vLLM` / `SGLang`**, and **`Ollama`** with automatic backend detection and optional [`strata-gpu-agent`](https://github.com/aacero/strata-tui#optional-remote---gpu-agent-amd-strix-halo--intel-igpu--nvidia--macos--host-telemetry) hardware telemetry.
 
 **[Download Latest Signed APK → GitHub Releases](https://github.com/aacero/strata-android/releases/latest)**
 
@@ -10,7 +10,7 @@ Real-time, foldable-first dashboard for monitoring one or many inference servers
 
 ## Features
 
-- **Foldable-first adaptive UI:** Dense multi-column Fleet table and Node 2×2 / 3-column grid when unfolded (`>= 600dp`), clean scrollable cards when folded.
+- **Large-screen adaptive UI (tablets & foldables):** Dense multi-column Fleet table and Node 2×2 / 3-column grid on tablets and unfolded screens (`>= 600dp`), clean scrollable cards on phones and folded screens.
 - **Multi-backend auto-detection:** Strata, `llama.cpp` (`/slots` + optional Prometheus `/metrics`), `vLLM`/`SGLang`, and `Ollama`.
 - **Per-job proxy telemetry (`strata-job-proxy`):** Auto-detects `/_strata/jobs` (60s backoff on non-proxied backends) or polls an explicit `jobs_url` to display client machine/Tailscale hostname, `Tailscale-User-Login`, `User-Agent`, model, TTFT, decode `tok/s`, bytes in/out, and optional query previews across **Fleet Live Activity** (with start/stop windows and multi-slot durations), Node **Requests**, and the **Job Detail** sheet.
 - **Live & expandable charts:** Aggregate **Fleet Decode** sparkline, 5 per-node sparklines, and tap-to-expand modal charts with gridlines and cur/avg/peak/min stats.
