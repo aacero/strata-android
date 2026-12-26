@@ -16,18 +16,23 @@ interface FleetDataSource {
 class FleetPoller(
     private val servers: List<ServerConfig>,
     private val tokens: Map<String, Pair<String?, String?>> = emptyMap(),
+    private val jobsTokens: Map<String, String?> = emptyMap(),
 ) : FleetDataSource {
     private val sharedClient = ServerPoller.defaultHttpClient(2500L)
     private val sharedAgentClient = ServerPoller.defaultHttpClient(1500L)
+    private val sharedJobsClient = ServerPoller.defaultHttpClient(1500L)
 
     private val pollers: List<ServerPoller> = servers.map { cfg ->
         val (apiKey, agentToken) = tokens[cfg.id] ?: (null to null)
+        val jobsToken = jobsTokens[cfg.id]
         ServerPoller(
             config = cfg,
             apiKey = apiKey,
             gpuAgentToken = agentToken,
+            jobsToken = jobsToken,
             httpClient = sharedClient,
             agentHttpClient = sharedAgentClient,
+            jobsHttpClient = sharedJobsClient,
         )
     }
 

@@ -4,6 +4,7 @@ import io.github.aacero.strata.data.model.ActiveRequest
 import io.github.aacero.strata.data.model.ActivityEvent
 import io.github.aacero.strata.data.model.BackendType
 import io.github.aacero.strata.data.model.CompletedRequest
+import io.github.aacero.strata.data.model.JobRecord
 import io.github.aacero.strata.data.model.STRATA_DEFAULT_CAPS
 import io.github.aacero.strata.data.model.ServerConfig
 import io.github.aacero.strata.data.model.SlotInfo
@@ -430,7 +431,7 @@ class DemoFleetPoller(
             url = cfg.url,
             serverName = cfg.name,
             backend = BackendType.LLAMACPP,
-            capabilities = setOf("slots", "prompt_cache", "prometheus_metrics", "speculation"),
+            capabilities = setOf("slots", "prompt_cache", "prometheus_metrics", "speculation", "jobs"),
             gpuSource = "gpu-agent",
             connected = true,
             sampledAt = now,
@@ -503,6 +504,53 @@ class DemoFleetPoller(
             ),
             completedRequests = listOf(
                 CompletedRequest(id = "s0:407", time = now - 55.0, durationS = 22.1, finish = "stop", promptTokens = 9_120, reused = 6_400, outputTokens = 1_104, firstEngineTokenS = 0.64, decodeTokS = 52.8)
+            ),
+            jobs = listOf(
+                JobRecord(
+                    id = "a91f30c2e4",
+                    state = "running",
+                    method = "POST",
+                    path = "/v1/chat/completions",
+                    startedAt = now - 16.0,
+                    firstByteS = 0.85,
+                    clientIp = "100.64.0.21",
+                    clientHost = "workstation",
+                    clientUser = "alice@example.com",
+                    userAgent = "opencode/1.2.0",
+                    model = "Llama-4-Scout-Q4_K_M",
+                    stream = true,
+                    promptPreview = "Refactor the retry backoff helper to preserve Retry-After headers",
+                    promptTokens = 14_210,
+                    reusedTokens = 12_200,
+                    outputTokens = slots[0].decoded,
+                    bytesIn = 42_180L,
+                    bytesOut = 6_420L,
+                ),
+                JobRecord(
+                    id = "a91e88b1d0",
+                    state = "done",
+                    method = "POST",
+                    path = "/v1/chat/completions",
+                    startedAt = now - 77.1,
+                    finishedAt = now - 55.0,
+                    durationS = 22.1,
+                    firstByteS = 0.64,
+                    clientIp = "100.64.0.24",
+                    clientHost = "laptop",
+                    clientUser = "alice@example.com",
+                    userAgent = "curl/8.12.1",
+                    model = "Llama-4-Scout-Q4_K_M",
+                    stream = true,
+                    promptPreview = "Summarize the llama.cpp slot eviction warnings from journalctl",
+                    statusCode = 200,
+                    finishReason = "stop",
+                    promptTokens = 9_120,
+                    reusedTokens = 6_400,
+                    outputTokens = 1_104,
+                    decodeTokS = 52.8,
+                    bytesIn = 28_400L,
+                    bytesOut = 14_920L,
+                ),
             ),
             histTokS = llamaTok.toList(),
             histGpuUtil = llamaGpu.toList(),

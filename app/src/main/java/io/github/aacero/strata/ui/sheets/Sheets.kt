@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -42,6 +43,7 @@ import io.github.aacero.strata.data.model.ActiveRequest
 import io.github.aacero.strata.data.model.ActivityEvent
 import io.github.aacero.strata.data.model.CompletedRequest
 import io.github.aacero.strata.data.model.Formatters
+import io.github.aacero.strata.data.model.JobRecord
 import io.github.aacero.strata.data.model.POLL_INTERVALS_SEC
 import io.github.aacero.strata.data.model.RequestItem
 import io.github.aacero.strata.ui.components.KeyValueRow
@@ -65,6 +67,68 @@ fun RequestDetailSheet(item: RequestItem, onDismiss: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             when (item) {
+                is JobRecord -> {
+                    Text("Job Detail  ${item.id}", color = StrataColors.Blue, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Spacer(Modifier.height(6.dp))
+                    val reuseStr = when {
+                        item.reusePct != null && item.reusedTokens != null ->
+                            String.format(Locale.US, "%s (%.1f%%)", Formatters.fmtInt(item.reusedTokens), item.reusePct)
+                        item.reusedTokens != null -> Formatters.fmtInt(item.reusedTokens)
+                        else -> "—"
+                    }
+                    val clientStr = when {
+                        !item.clientHost.isNullOrBlank() && !item.clientIp.isNullOrBlank() && item.clientIp != item.clientHost ->
+                            "${item.clientHost} (${item.clientIp})"
+                        !item.clientHost.isNullOrBlank() -> item.clientHost
+                        !item.clientIp.isNullOrBlank() -> item.clientIp
+                        else -> "—"
+                    }
+                    KeyValueRow("State", item.state.uppercase(), boldValue = true, labelWidth = 148.dp)
+                    KeyValueRow("Client Machine", clientStr, valueColor = StrataColors.Purple, labelWidth = 148.dp)
+                    KeyValueRow("Client User", item.clientUser ?: "—", labelWidth = 148.dp)
+                    KeyValueRow("User-Agent", item.userAgent ?: "—", labelWidth = 148.dp)
+                    KeyValueRow("Endpoint", if (item.path.isNotBlank()) "${item.method} ${item.path}" else "—", labelWidth = 148.dp)
+                    KeyValueRow("Model", item.model ?: "—", labelWidth = 148.dp)
+                    KeyValueRow("HTTP Status", item.statusCode?.toString() ?: "—", labelWidth = 148.dp)
+                    KeyValueRow("Streaming", if (item.stream) "yes" else "no", labelWidth = 148.dp)
+                    KeyValueRow("Started At", Formatters.fmtClock(item.startedAt), labelWidth = 148.dp)
+                    KeyValueRow("Finished At", Formatters.fmtClock(item.finishedAt), labelWidth = 148.dp)
+                    KeyValueRow("Duration", Formatters.fmtDuration(item.durationS), labelWidth = 148.dp)
+                    KeyValueRow(
+                        "TTFT (1st byte)",
+                        item.firstByteS?.let { String.format(Locale.US, "%.3fs", it) } ?: "—",
+                        labelWidth = 148.dp,
+                    )
+                    KeyValueRow("Finish Reason", item.finishReason ?: "—", labelWidth = 148.dp)
+                    KeyValueRow("Prompt Tokens", Formatters.fmtInt(item.promptTokens), labelWidth = 148.dp)
+                    KeyValueRow("Prompt Reused (KV)", reuseStr, valueColor = StrataColors.Cyan, labelWidth = 148.dp)
+                    KeyValueRow("Output Tokens", Formatters.fmtInt(item.outputTokens), labelWidth = 148.dp)
+                    KeyValueRow(
+                        "Decode Speed",
+                        item.decodeTokS?.let { String.format(Locale.US, "%.1f tok/s", it) } ?: "—",
+                        labelWidth = 148.dp,
+                    )
+                    KeyValueRow(
+                        "Bytes In / Out",
+                        "${Formatters.fmtBytesShort(item.bytesIn)}  /  ${Formatters.fmtBytesShort(item.bytesOut)}",
+                        labelWidth = 148.dp,
+                    )
+                    item.error?.let {
+                        KeyValueRow("Error", it, valueColor = StrataColors.Red, labelWidth = 148.dp)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text("Query Preview", color = StrataColors.Blue, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    if (!item.promptPreview.isNullOrBlank()) {
+                        Text(item.promptPreview, color = StrataColors.TextPrimary, fontSize = 12.sp, lineHeight = 17.sp)
+                    } else {
+                        Text(
+                            "(not captured — start proxy with --capture-prompts)",
+                            color = StrataColors.TextSubtle,
+                            fontSize = 11.5.sp,
+                            fontStyle = FontStyle.Italic,
+                        )
+                    }
+                }
                 is ActiveRequest -> {
                     Text("Active Request  ${item.id}", color = StrataColors.Blue, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                     Spacer(Modifier.height(6.dp))
@@ -199,7 +263,8 @@ fun HelpSheet(onDismiss: () -> Unit) {
                     "• llama.cpp: /props, /slots, /v1/models, optional /metrics\n" +
                     "• vLLM / SGLang: /metrics (Prometheus), /v1/models\n" +
                     "• Ollama: /api/ps, /api/version, /api/tags\n" +
-                    "• Optional gpu-agent: /gpu, /health (port 8089)",
+                    "• Optional gpu-agent: /gpu, /health (port 8089)\n" +
+                    "• Optional strata-job-proxy: /_strata/jobs (per-job client & query telemetry)",
                 color = StrataColors.TextSecondary,
                 fontSize = 12.sp,
                 lineHeight = 18.sp,

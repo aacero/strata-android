@@ -66,6 +66,7 @@ object TomlServerImporter {
                     BackendType.AUTO
                 }
             val gpuAgent = map["gpu_agent"]?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() }
+            val jobsUrl = map["jobs_url"]?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() }
 
             if (url.startsWith("http://", ignoreCase = true)) {
                 warnings.add("[$name]: uses http:// — strata-android is HTTPS-only (update to https:// via `tailscale serve`)")
@@ -73,11 +74,17 @@ object TomlServerImporter {
             if (gpuAgent != null && gpuAgent.startsWith("http://", ignoreCase = true)) {
                 warnings.add("[$name]: gpu_agent uses http:// — update to https:// via `tailscale serve`")
             }
+            if (jobsUrl != null && jobsUrl.startsWith("http://", ignoreCase = true)) {
+                warnings.add("[$name]: jobs_url uses http:// — update to https:// via `tailscale serve`")
+            }
             if (!map["api_key_env"].isNullOrBlank() || !map["api_key_file"].isNullOrBlank()) {
                 warnings.add("[$name]: api_key_env/file ignored — enter Bearer token in Settings")
             }
             if (!map["gpu_agent_token_env"].isNullOrBlank()) {
                 warnings.add("[$name]: gpu_agent_token_env ignored — enter agent token in Settings")
+            }
+            if (!map["jobs_token_env"].isNullOrBlank() || !map["jobs_token_file"].isNullOrBlank()) {
+                warnings.add("[$name]: jobs_token_env/file ignored — enter jobs-proxy token in Settings")
             }
 
             servers.add(
@@ -86,6 +93,7 @@ object TomlServerImporter {
                     url = url,
                     backend = backend,
                     gpuAgentUrl = gpuAgent,
+                    jobsUrl = jobsUrl,
                 )
             )
         }

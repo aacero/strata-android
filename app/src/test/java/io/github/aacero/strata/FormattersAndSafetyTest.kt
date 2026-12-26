@@ -19,6 +19,9 @@ class FormattersAndSafetyTest {
         assertEquals("1,234", Formatters.fmtCompactInt(1234))
         assertEquals("12.3K", Formatters.fmtCompactInt(12340))
         assertEquals("1.50M", Formatters.fmtCompactInt(1_500_000))
+        assertEquals("512 B", Formatters.fmtBytesShort(512L))
+        assertEquals("2.0 KiB", Formatters.fmtBytesShort(2048L))
+        assertEquals("1.5 MiB", Formatters.fmtBytesShort(1536L * 1024L))
     }
 
     @Test

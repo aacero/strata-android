@@ -106,7 +106,10 @@ class DashboardViewModel(
                         val tokens = stored.servers.associate { cfg ->
                             cfg.id to (repository.getApiKey(cfg.id) to repository.getGpuAgentToken(cfg.id))
                         }
-                        FleetPoller(stored.servers, tokens)
+                        val jobsTokens = stored.servers.associate { cfg ->
+                            cfg.id to repository.getJobsToken(cfg.id)
+                        }
+                        FleetPoller(stored.servers, tokens, jobsTokens)
                     } else {
                         null
                     }
@@ -144,7 +147,7 @@ class DashboardViewModel(
 
     private fun buildSourceKey(demo: Boolean, servers: List<ServerConfig>): String =
         if (demo) "demo" else servers.joinToString("|") {
-            "${it.id}:${it.url}:${it.backend.key}:${it.gpuAgentUrl}:${it.hasApiKey}:${it.hasGpuAgentToken}"
+            "${it.id}:${it.url}:${it.backend.key}:${it.gpuAgentUrl}:${it.jobsUrl}:${it.hasApiKey}:${it.hasGpuAgentToken}:${it.hasJobsToken}"
         }
 
     /**
@@ -264,6 +267,8 @@ class DashboardViewModel(
         clearApiKey: Boolean,
         newGpuAgentToken: String?,
         clearGpuAgentToken: Boolean,
+        newJobsToken: String? = null,
+        clearJobsToken: Boolean = false,
     ) {
         viewModelScope.launch {
             repository.upsertServer(
@@ -272,6 +277,8 @@ class DashboardViewModel(
                 clearApiKey = clearApiKey,
                 newGpuAgentToken = newGpuAgentToken,
                 clearGpuAgentToken = clearGpuAgentToken,
+                newJobsToken = newJobsToken,
+                clearJobsToken = clearJobsToken,
             )
             // Force token reload even when server ID/URL didn't change
             dataSourceKey = null
@@ -296,13 +303,16 @@ class DashboardViewModel(
         config: ServerConfig,
         typedApiKey: String?,
         typedAgentToken: String?,
+        typedJobsToken: String? = null,
     ): ConnectionTestResult {
         val apiKey = typedApiKey?.takeIf { it.isNotBlank() } ?: repository.getApiKey(config.id)
         val agentToken = typedAgentToken?.takeIf { it.isNotBlank() } ?: repository.getGpuAgentToken(config.id)
+        val jobsToken = typedJobsToken?.takeIf { it.isNotBlank() } ?: repository.getJobsToken(config.id)
         val poller = ServerPoller(
             config = config,
             apiKey = apiKey,
             gpuAgentToken = agentToken,
+            jobsToken = jobsToken,
         )
         return poller.testConnection()
     }

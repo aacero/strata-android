@@ -18,8 +18,9 @@ name = "llama-box"
 url = "https://llama-box.tailnet.ts.net:8441"
 backend = "llamacpp"
 gpu_agent = "https://llama-box.tailnet.ts.net:8449"
-# If the server requires --api-key, paste the Bearer token in Settings after importing.
-# Desktop strata-tui fields (api_key_env / api_key_file) are ignored on Android.
+# jobs_url = "https://llama-box.tailnet.ts.net:8444" # optional: explicit strata-job-proxy URL
+# If the server or jobs proxy requires a Bearer token, paste it in Settings after importing.
+# Desktop strata-tui fields (api_key_env / api_key_file / jobs_token_env / jobs_token_file) are ignored on Android.
 
 [[servers]]
 name = "llama-ollama"

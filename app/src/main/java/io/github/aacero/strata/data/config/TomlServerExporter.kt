@@ -23,11 +23,17 @@ object TomlServerExporter {
             srv.gpuAgentUrl?.takeIf { it.isNotBlank() }?.let {
                 appendLine("gpu_agent = ${quote(it)}")
             }
+            srv.jobsUrl?.takeIf { it.isNotBlank() }?.let {
+                appendLine("jobs_url = ${quote(it)}")
+            }
             if (srv.hasApiKey) {
                 appendLine("# api_key_env = \"INFERENCE_API_KEY\"  # configure token in-app or via env/file")
             }
             if (srv.hasGpuAgentToken) {
                 appendLine("# gpu_agent_token_env = \"GPU_TOKEN\"  # configure token in-app or via env/file")
+            }
+            if (srv.hasJobsToken) {
+                appendLine("# jobs_token_env = \"STRATA_JOBS_TOKEN\"  # configure token in-app or via env/file")
             }
         }
     }

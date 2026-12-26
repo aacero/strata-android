@@ -12,11 +12,12 @@ Real-time, foldable-first dashboard for monitoring one or many inference servers
 
 - **Foldable-first adaptive UI:** Dense multi-column Fleet table and Node 2×2 / 3-column grid when unfolded (`>= 600dp`), clean scrollable cards when folded.
 - **Multi-backend auto-detection:** Strata, `llama.cpp` (`/slots` + optional Prometheus `/metrics`), `vLLM`/`SGLang`, and `Ollama`.
+- **Per-job proxy telemetry (`strata-job-proxy`):** Auto-detects `/_strata/jobs` (60s backoff on non-proxied backends) or polls an explicit `jobs_url` to display client machine/Tailscale hostname, `Tailscale-User-Login`, `User-Agent`, model, TTFT, decode `tok/s`, bytes in/out, and optional query previews across **Fleet Live Activity** (with start/stop windows and multi-slot durations), Node **Requests**, and the **Job Detail** sheet.
 - **Live & expandable charts:** Aggregate **Fleet Decode** sparkline, 5 per-node sparklines, and tap-to-expand modal charts with gridlines and cur/avg/peak/min stats.
 - **Home-screen Glance widget:** Resizable `#0D1117` fleet card showing online count, decode `tok/s`, peak GPU temp, total power, top nodes, and tap-to-refresh.
 - **Offline & thermal alerts:** Optional `WorkManager` periodic checks (`15m`/`30m`/`60m`) with transition-only notifications (offline, recovery, overheat, cooldown hysteresis).
 - **HTTPS-only security:** Cleartext HTTP is disabled; Tailscale MagicDNS TLS certificates (`https://<host>.<tailnet>.ts.net`) are trusted via system CAs.
-- **Encrypted tokens:** Optional Bearer tokens for inference servers and `gpu-agent` are encrypted in Android Keystore (`AES/GCM/NoPadding`).
+- **Encrypted tokens:** Optional Bearer tokens for inference servers, `gpu-agent`, and `strata-job-proxy` are encrypted in Android Keystore (`AES/GCM/NoPadding`).
 - **TOML import/export & Demo mode:** Paste or pick `servers.toml` from `strata-tui`, export backups (tokens omitted), or explore a simulated 4-node fleet immediately.
 - **Battery-friendly & adaptive:** Foreground polling pauses when backgrounded (`repeatOnLifecycle(STARTED)`). Includes a monochrome adaptive launcher icon for Android 13+ themed home screens.
 
@@ -33,6 +34,7 @@ If `:443` is free, you can serve directly on `443` / `8443`. If `:443` is alread
 | Primary inference (`:8081`) | `tailscale serve --bg --https=8441 http://127.0.0.1:8081` | `https://<host>.<tailnet>.ts.net:8441` |
 | Secondary inference (`:8082`) | `tailscale serve --bg --https=8442 http://127.0.0.1:8082` | `https://<host>.<tailnet>.ts.net:8442` |
 | Ollama (`:11434`) | `tailscale serve --bg --https=8434 http://127.0.0.1:11434` | `https://<host>.<tailnet>.ts.net:8434` |
+| `strata-job-proxy` (optional, e.g. `:8080`) | `tailscale serve --bg --https=8444 http://127.0.0.1:8080` | `https://<host>.<tailnet>.ts.net:8444` |
 | `strata-gpu-agent` (`:8089`) | `tailscale serve --bg --https=8449 http://127.0.0.1:8089` | `https://<host>.<tailnet>.ts.net:8449` |
 
 *(If a service binds only to the host's Tailscale IP instead of `127.0.0.1`, point `tailscale serve` at `http://<tailscale-ip>:<port>` instead — otherwise it returns HTTP 502.)*
@@ -57,6 +59,7 @@ name = "llama-box"
 url = "https://llama-box.tailnet.ts.net:8441"
 backend = "llamacpp"
 gpu_agent = "https://llama-box.tailnet.ts.net:8449"
+# jobs_url = "https://llama-box.tailnet.ts.net:8444" # optional if proxy isn't in front of `url`
 
 [[servers]]
 name = "llama-ollama"
@@ -75,7 +78,8 @@ backend = "strata"
 - **Import:** Open **Settings → Import**, then paste your TOML text or choose a `.toml` file.
 - **Export / Backup:** Open **Settings → Export** to copy the TOML or save `servers.toml` to a file.
 - **HTTPS-only:** Any `http://` URLs from a desktop `servers.toml` trigger an import warning — update them to your `https://<host>.<tailnet>.ts.net:<port>` `tailscale serve` URLs.
-- **Bearer tokens:** Desktop fields (`api_key_env`, `api_key_file`, `gpu_agent_token_env`) are ignored during import and omitted during export. If a server runs with `--api-key` (or `LLAMA_API_KEY`), enter its token in **Settings → Edit Server**, where it is stored encrypted in Android Keystore.
+- **Bearer tokens:** Desktop fields (`api_key_env`, `api_key_file`, `gpu_agent_token_env`, `jobs_token_env`, `jobs_token_file`) are ignored during import and omitted during export. If a server, `gpu-agent`, or `strata-job-proxy` requires a Bearer token, enter it in **Settings → Edit Server**, where it is stored encrypted in Android Keystore.
+- **Per-job proxy telemetry:** If you run [`strata-job-proxy`](https://github.com/aacero/strata-tui) in front of a backend, `strata-android` auto-detects `/_strata/jobs` (or polls an explicit `jobs_url`). Query previews are only shown when the proxy is started with `--capture-prompts` (off by default).
 - **Intel iGPU hosts:** With the latest `strata-gpu-agent`, Intel `i915`/`Xe` hosts report frequency, core temperature, and RC6-based `gpu_busy_pct` (memory is shared with System RAM). Package `power_w` is also picked up automatically if `/sys/class/powercap/intel-rapl:0/energy_uj` is made readable.
 
 ---

@@ -31,8 +31,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.aacero.strata.data.model.BackendType
 import io.github.aacero.strata.data.model.CompletedRequest
 import io.github.aacero.strata.data.model.Formatters
+import io.github.aacero.strata.data.model.JobRecord
+import io.github.aacero.strata.data.model.RequestItem
 import io.github.aacero.strata.data.model.SlotInfo
 import io.github.aacero.strata.data.model.StrataSnapshot
 import io.github.aacero.strata.data.model.doubleVal
@@ -487,20 +490,38 @@ private fun FleetServerCard(idx: Int, snap: StrataSnapshot, onClick: () -> Unit)
 
 @Composable
 private fun FleetActivityCard(snapshots: List<StrataSnapshot>) {
-    val activeEntries = snapshots.filter { it.connected && it.isBusy }
-    val recentAll = mutableListOf<Pair<StrataSnapshot, CompletedRequest>>()
+    val activeJobs = mutableListOf<Pair<StrataSnapshot, JobRecord>>()
+    val activeEntries = mutableListOf<StrataSnapshot>()
+    val recentAll = mutableListOf<Triple<Double, StrataSnapshot, RequestItem>>()
+
     for (s in snapshots) {
-        for (r in s.completedRequests.take(25)) {
-            recentAll.add(s to r)
+        if (!s.connected) continue
+        val runningJobs = s.jobs.filter { it.state == "running" }
+        if (runningJobs.isNotEmpty()) {
+            runningJobs.take(4).forEach { activeJobs.add(s to it) }
+        } else if (s.isBusy) {
+            activeEntries.add(s)
+        }
+
+        val doneJobs = s.jobs.filter { it.state != "running" }
+        if (doneJobs.isNotEmpty() && s.backend != BackendType.STRATA) {
+            doneJobs.take(50).forEach { j ->
+                recentAll.add(Triple(j.finishedAt ?: j.startedAt, s, j))
+            }
+        } else {
+            s.completedRequests.take(50).forEach { r ->
+                recentAll.add(Triple(r.time, s, r))
+            }
         }
     }
-    recentAll.sortByDescending { it.second.time }
-    val visibleRecent = recentAll.take(30)
+    recentAll.sortByDescending { it.first }
+    val visibleRecent = recentAll.take(50)
+    val hasActive = activeJobs.isNotEmpty() || activeEntries.isNotEmpty()
 
     SectionCard(title = "Fleet Live Activity") {
-        if (activeEntries.isEmpty() && visibleRecent.isEmpty()) {
+        if (!hasActive && visibleRecent.isEmpty()) {
             Text(
-                "All fleet nodes idle. Live tails and completed requests will appear here.",
+                "All fleet nodes idle. Live tails, active jobs, and completed requests will appear here.",
                 color = StrataColors.TextSubtle,
                 fontSize = 11.5.sp,
                 fontStyle = FontStyle.Italic,
@@ -509,11 +530,55 @@ private fun FleetActivityCard(snapshots: List<StrataSnapshot>) {
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            activeJobs.forEach { (s, job) ->
+                val elapsed = job.durationS ?: if (job.startedAt > 0.0 && s.sampledAt > 0.0) {
+                    (s.sampledAt - job.startedAt).coerceAtLeast(0.0)
+                } else null
+                val timing = if (job.startedAt > 0.0) {
+                    "${Formatters.fmtClock(job.startedAt)}–running  ${Formatters.fmtDuration(elapsed)}"
+                } else "running"
+                val clientTag = if (job.clientLabel != "—") "@${job.clientLabel} · " else ""
+                val desc = when {
+                    !job.promptPreview.isNullOrBlank() -> "\"${job.promptPreview}\""
+                    !job.model.isNullOrBlank() -> job.model
+                    else -> job.path
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                    Text(
+                        "[${s.serverName}]",
+                        style = MonoMetric.copy(color = StrataColors.Cyan, fontWeight = FontWeight.Bold, fontSize = 10.5.sp),
+                        modifier = Modifier.width(108.dp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "$timing  ·  ${clientTag}RUN",
+                            style = MonoMetric.copy(
+                                color = if (clientTag.isNotEmpty()) StrataColors.Purple else StrataColors.Green,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            desc,
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = StrataColors.TextPrimary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+
             activeEntries.forEach { s ->
                 val phase = (s.status.strVal("phase") ?: s.live.strVal("phase") ?: "gen").uppercase()
                 val tail = s.status.strVal("tail")?.replace("\n", " ")?.trim().orEmpty()
-                val elapsed = s.live.doubleVal("elapsed_s")
-                val startTs = elapsed?.let { (s.sampledAt - it).coerceAtLeast(0.0) }
+                val (startTs, elapsed) = activeTiming(s)
                 val runningSlots: List<SlotInfo> = s.slots.filter { it.isProcessing }
 
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
@@ -526,8 +591,11 @@ private fun FleetActivityCard(snapshots: List<StrataSnapshot>) {
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         val timing = if (startTs != null) "${Formatters.fmtClock(startTs)}–running  ${Formatters.fmtDuration(elapsed)}" else "running"
+                        val headerLabel = if (tail.isEmpty() && runningSlots.isNotEmpty()) {
+                            "${runningSlots.size}/${s.slots.size} slots"
+                        } else phase
                         Text(
-                            "$timing  ·  $phase",
+                            "$timing  ·  $headerLabel",
                             style = MonoMetric.copy(
                                 color = if (phase == "THINKING") StrataColors.Amber else StrataColors.Green,
                                 fontSize = 10.sp,
@@ -536,9 +604,13 @@ private fun FleetActivityCard(snapshots: List<StrataSnapshot>) {
                         )
                         val desc = when {
                             tail.isNotEmpty() -> if (tail.length > 140) "…" + tail.takeLast(139) else tail
-                            runningSlots.isNotEmpty() -> runningSlots.take(3).joinToString(", ") {
-                                "s${it.id}: ${Formatters.fmtInt(it.promptTokens)}→${Formatters.fmtInt(it.decoded)}"
-                            }
+                            runningSlots.isNotEmpty() -> runningSlots.take(3).joinToString(", ") { sl ->
+                                val base = "s${sl.id}: ${Formatters.fmtInt(sl.promptTokens)}→${Formatters.fmtInt(sl.decoded)}"
+                                if (runningSlots.size > 1) {
+                                    val slDur = slotDuration(s, sl)
+                                    if (slDur != null) "$base (${Formatters.fmtDuration(slDur)})" else base
+                                } else base
+                            } + if (runningSlots.size > 3) " +${runningSlots.size - 3}" else ""
                             else -> {
                                 val tokS = s.live.doubleVal("tok_s") ?: 0.0
                                 if (tokS > 0.1) String.format(Locale.US, "%.1f tok/s", tokS) else "in progress…"
@@ -557,41 +629,128 @@ private fun FleetActivityCard(snapshots: List<StrataSnapshot>) {
                 }
             }
 
-            if (activeEntries.isNotEmpty() && visibleRecent.isNotEmpty()) {
+            if (hasActive && visibleRecent.isNotEmpty()) {
                 HorizontalDivider(color = StrataColors.Border.copy(alpha = 0.6f))
             }
 
-            visibleRecent.forEach { (s, req) ->
-                val dec = req.decodeTokS?.let { String.format(Locale.US, "%.1f t/s", it) } ?: "—"
-                val draft = req.draftAcceptPct?.let { String.format(Locale.US, " · draft %.0f%%", it) } ?: ""
-                val finishColor = if (req.finish == "stop") StrataColors.Green else StrataColors.Amber
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "[${s.serverName}]",
-                        style = MonoMetric.copy(color = StrataColors.Blue, fontSize = 10.5.sp),
-                        modifier = Modifier.width(108.dp),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        "${Formatters.fmtClock(req.startedAt)}–${Formatters.fmtClock(req.time)}  ${Formatters.fmtDuration(req.durationS)}  ${req.finish.ifBlank { "done" }}  in ${Formatters.fmtCompactInt(req.promptTokens)}→out ${Formatters.fmtCompactInt(req.outputTokens)} · $dec$draft",
-                        style = MonoMetric.copy(color = StrataColors.TextSecondary, fontSize = 10.sp),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Box(
-                        modifier = Modifier
-                            .padding(start = 4.dp)
-                            .width(6.dp)
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(finishColor),
-                    )
+            visibleRecent.forEach { (_, s, item) ->
+                if (item is JobRecord) {
+                    val statusLabel = item.finishReason ?: item.statusCode?.toString() ?: item.state
+                    val statusColor = if (item.state == "done") StrataColors.Green else StrataColors.Red
+                    val clientS = if (item.clientLabel != "—") "@${item.clientLabel}" else "—"
+                    val tokParts = buildList {
+                        if (item.promptTokens != null || item.outputTokens != null) {
+                            val pS = item.promptTokens?.let { Formatters.fmtCompactInt(it) } ?: "—"
+                            val oS = item.outputTokens?.let { Formatters.fmtCompactInt(it) } ?: "—"
+                            add("in $pS→out $oS")
+                        }
+                        item.decodeTokS?.let { if (it > 0.0) add(String.format(Locale.US, "%.1f t/s", it)) }
+                    }
+                    val summary = tokParts.joinToString(" · ")
+                    val window = "${Formatters.fmtClock(item.startedAt)}–${Formatters.fmtClock(item.finishedAt)}  ${Formatters.fmtDuration(item.durationS)}"
+                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                        Text(
+                            "[${s.serverName}]",
+                            style = MonoMetric.copy(color = StrataColors.Blue, fontSize = 10.5.sp),
+                            modifier = Modifier.width(108.dp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                buildString {
+                                    append(window)
+                                    append("  "); append(clientS)
+                                    append("  "); append(statusLabel.take(6))
+                                    if (summary.isNotEmpty()) { append("  "); append(summary) }
+                                },
+                                style = MonoMetric.copy(color = StrataColors.TextSecondary, fontSize = 10.sp),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (!item.promptPreview.isNullOrBlank()) {
+                                Text(
+                                    "\"${item.promptPreview}\"",
+                                    style = MonoMetric.copy(color = StrataColors.TextMuted, fontSize = 9.5.sp),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .padding(start = 4.dp, top = 4.dp)
+                                .width(6.dp)
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(statusColor),
+                        )
+                    }
+                } else if (item is CompletedRequest) {
+                    val dec = item.decodeTokS?.let { String.format(Locale.US, "%.1f t/s", it) } ?: "—"
+                    val draft = item.draftAcceptPct?.let { String.format(Locale.US, " · draft %.0f%%", it) } ?: ""
+                    val finishColor = if (item.finish == "stop") StrataColors.Green else StrataColors.Amber
+                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "[${s.serverName}]",
+                            style = MonoMetric.copy(color = StrataColors.Blue, fontSize = 10.5.sp),
+                            modifier = Modifier.width(108.dp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            "${Formatters.fmtClock(item.startedAt)}–${Formatters.fmtClock(item.time)}  ${Formatters.fmtDuration(item.durationS)}  ${item.finish.ifBlank { "done" }}  in ${Formatters.fmtCompactInt(item.promptTokens)}→out ${Formatters.fmtCompactInt(item.outputTokens)} · $dec$draft",
+                            style = MonoMetric.copy(color = StrataColors.TextSecondary, fontSize = 10.sp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .padding(start = 4.dp)
+                                .width(6.dp)
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(finishColor),
+                        )
+                    }
                 }
             }
         }
     }
+}
+
+private fun activeTiming(snap: StrataSnapshot): Pair<Double?, Double?> {
+    var elapsedS = (snap.live.doubleVal("elapsed_s") ?: snap.status.doubleVal("elapsed_s"))?.coerceAtLeast(0.0)
+    val admitted = snap.activeRequests.filter { it.state == "admitted" }
+    val candidates = admitted.ifEmpty { snap.activeRequests }
+    val startTs = candidates.mapNotNull { r ->
+        val ts = if ((r.admittedAt ?: 0.0) > 0.0) r.admittedAt else r.queuedAt
+        ts?.takeIf { it > 0.0 }
+    }.minOrNull()
+
+    return when {
+        startTs != null -> {
+            val effElapsed = if ((elapsedS == null || candidates.size > 1) && snap.sampledAt > 0.0) {
+                (snap.sampledAt - startTs).coerceAtLeast(0.0)
+            } else elapsedS
+            startTs to effElapsed
+        }
+        elapsedS != null && snap.sampledAt > 0.0 -> (snap.sampledAt - elapsedS).coerceAtLeast(0.0) to elapsedS
+        else -> null to elapsedS
+    }
+}
+
+private fun slotDuration(snap: StrataSnapshot, slot: SlotInfo): Double? {
+    val exactId = if (slot.idTask != null) "s${slot.id}:${slot.idTask}" else "slot-${slot.id}"
+    val prefix = "s${slot.id}:"
+    val req = snap.activeRequests.firstOrNull { it.id == exactId }
+        ?: snap.activeRequests.firstOrNull { it.id.startsWith(prefix) || it.id == "slot-${slot.id}" }
+        ?: return null
+    val startTs = if ((req.admittedAt ?: 0.0) > 0.0) req.admittedAt else req.queuedAt
+    return if (startTs != null && startTs > 0.0 && snap.sampledAt > 0.0) {
+        (snap.sampledAt - startTs).coerceAtLeast(0.0)
+    } else null
 }
 
 private fun formatGpuMemShort(snap: StrataSnapshot): String {

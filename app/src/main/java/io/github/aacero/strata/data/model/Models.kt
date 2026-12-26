@@ -56,8 +56,10 @@ data class ServerConfig(
     val url: String,
     val backend: BackendType = BackendType.AUTO,
     val gpuAgentUrl: String? = null,
+    val jobsUrl: String? = null,
     val hasApiKey: Boolean = false,
     val hasGpuAgentToken: Boolean = false,
+    val hasJobsToken: Boolean = false,
 )
 
 @Serializable
@@ -213,6 +215,79 @@ data class CompletedRequest(
     }
 }
 
+data class JobRecord(
+    override val id: String,
+    val state: String, // "running" | "done" | "error" | "cancelled"
+    val method: String = "POST",
+    val path: String = "",
+    val startedAt: Double = 0.0,
+    val finishedAt: Double? = null,
+    val durationS: Double? = null,
+    val firstByteS: Double? = null,
+    val clientIp: String? = null,
+    val clientHost: String? = null,
+    val clientUser: String? = null,
+    val userAgent: String? = null,
+    val model: String? = null,
+    val stream: Boolean = false,
+    val promptPreview: String? = null,
+    val statusCode: Int? = null,
+    val finishReason: String? = null,
+    val promptTokens: Int? = null,
+    val reusedTokens: Int? = null,
+    val outputTokens: Int? = null,
+    val decodeTokS: Double? = null,
+    val bytesIn: Long = 0L,
+    val bytesOut: Long = 0L,
+    val error: String? = null,
+) : RequestItem {
+    val clientLabel: String
+        get() = clientHost?.takeIf { it.isNotBlank() }
+            ?: clientIp?.takeIf { it.isNotBlank() }
+            ?: "—"
+
+    val reusePct: Double?
+        get() {
+            val pt = promptTokens
+            val rt = reusedTokens
+            return if (pt != null && pt > 0 && rt != null) {
+                ((rt.toDouble() / pt) * 100.0).coerceAtMost(100.0)
+            } else null
+        }
+
+    val shortUa: String
+        get() = userAgent?.takeIf { it.isNotBlank() }?.substringBefore(' ')?.take(24) ?: ""
+
+    companion object {
+        fun fromJsonObject(obj: JsonObject): JobRecord = JobRecord(
+            id = obj["id"]?.asStringOrNull() ?: "?",
+            state = obj["state"]?.asStringOrNull() ?: "done",
+            method = obj["method"]?.asStringOrNull() ?: "POST",
+            path = obj["path"]?.asStringOrNull() ?: "",
+            startedAt = obj["started_at"]?.asDoubleOrNull() ?: 0.0,
+            finishedAt = obj["finished_at"]?.asDoubleOrNull(),
+            durationS = obj["duration_s"]?.asDoubleOrNull(),
+            firstByteS = obj["first_byte_s"]?.asDoubleOrNull(),
+            clientIp = obj["client_ip"]?.asStringOrNull()?.takeIf { it.isNotBlank() },
+            clientHost = obj["client_host"]?.asStringOrNull()?.takeIf { it.isNotBlank() },
+            clientUser = obj["client_user"]?.asStringOrNull()?.takeIf { it.isNotBlank() },
+            userAgent = obj["user_agent"]?.asStringOrNull()?.takeIf { it.isNotBlank() },
+            model = obj["model"]?.asStringOrNull()?.takeIf { it.isNotBlank() },
+            stream = obj["stream"]?.asBoolOrNull() ?: false,
+            promptPreview = obj["prompt_preview"]?.asStringOrNull()?.takeIf { it.isNotBlank() },
+            statusCode = obj["status_code"]?.asIntOrNull(),
+            finishReason = obj["finish_reason"]?.asStringOrNull()?.takeIf { it.isNotBlank() },
+            promptTokens = obj["prompt_tokens"]?.asIntOrNull(),
+            reusedTokens = obj["reused_tokens"]?.asIntOrNull(),
+            outputTokens = obj["output_tokens"]?.asIntOrNull(),
+            decodeTokS = obj["decode_tok_s"]?.asDoubleOrNull(),
+            bytesIn = obj["bytes_in"]?.asLongOrNull() ?: 0L,
+            bytesOut = obj["bytes_out"]?.asLongOrNull() ?: 0L,
+            error = obj["error"]?.asStringOrNull()?.takeIf { it.isNotBlank() },
+        )
+    }
+}
+
 data class ActivityEvent(
     val seq: Int,
     val at: Double,
@@ -249,6 +324,7 @@ data class StrataSnapshot(
     val slots: List<SlotInfo> = emptyList(),
     val activeRequests: List<ActiveRequest> = emptyList(),
     val completedRequests: List<CompletedRequest> = emptyList(),
+    val jobs: List<JobRecord> = emptyList(),
     val events: List<ActivityEvent> = emptyList(),
 
     val histTokS: List<Float> = emptyList(),

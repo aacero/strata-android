@@ -301,10 +301,14 @@ fun ServerSettingsScreen(
                                         Text(srv.name, color = StrataColors.Blue, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
                                         StatusBadge(srv.backend.displayLabel, StrataColors.SurfaceVariant, StrataColors.TextSecondary)
                                         if (srv.hasApiKey) StatusBadge("KEY", StrataColors.Purple)
+                                        if (srv.hasJobsToken) StatusBadge("JOBS", StrataColors.Cyan)
                                     }
                                     Text(srv.url, style = MonoMetric.copy(color = StrataColors.TextSecondary, fontSize = 10.5.sp))
                                     srv.gpuAgentUrl?.let {
                                         Text("gpu-agent: $it", style = MonoMetric.copy(color = StrataColors.TextMuted, fontSize = 10.sp))
+                                    }
+                                    srv.jobsUrl?.let {
+                                        Text("jobs-proxy: $it", style = MonoMetric.copy(color = StrataColors.TextMuted, fontSize = 10.sp))
                                     }
                                 }
                                 if (idx > 0) {
@@ -367,8 +371,8 @@ fun ServerSettingsScreen(
                 showAddDialog = false
                 editingServer = null
             },
-            onSave = { cfg, newKey, clearKey, newAgentTok, clearAgentTok ->
-                viewModel.upsertServer(cfg, newKey, clearKey, newAgentTok, clearAgentTok)
+            onSave = { cfg, newKey, clearKey, newAgentTok, clearAgentTok, newJobsTok, clearJobsTok ->
+                viewModel.upsertServer(cfg, newKey, clearKey, newAgentTok, clearAgentTok, newJobsTok, clearJobsTok)
                 showAddDialog = false
                 editingServer = null
             },
@@ -464,18 +468,21 @@ private fun ServerEditDialog(
     initial: ServerConfig?,
     viewModel: DashboardViewModel,
     onDismiss: () -> Unit,
-    onSave: (ServerConfig, String?, Boolean, String?, Boolean) -> Unit,
+    onSave: (ServerConfig, String?, Boolean, String?, Boolean, String?, Boolean) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf(initial?.name.orEmpty()) }
     var url by remember { mutableStateOf(initial?.url ?: "https://") }
     var gpuAgentUrl by remember { mutableStateOf(initial?.gpuAgentUrl.orEmpty()) }
+    var jobsUrl by remember { mutableStateOf(initial?.jobsUrl.orEmpty()) }
     var backend by remember { mutableStateOf(initial?.backend ?: BackendType.AUTO) }
     var backendExpanded by remember { mutableStateOf(false) }
     var apiKey by remember { mutableStateOf("") }
     var clearApiKey by remember { mutableStateOf(false) }
     var agentToken by remember { mutableStateOf("") }
     var clearAgentToken by remember { mutableStateOf(false) }
+    var jobsToken by remember { mutableStateOf("") }
+    var clearJobsToken by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var testing by remember { mutableStateOf(false) }
     var testResult by remember { mutableStateOf<ConnectionTestResult?>(null) }
@@ -492,6 +499,13 @@ private fun ServerEditDialog(
                 return null
             }
         }
+        val trimmedJobs = jobsUrl.trim().takeIf { it.isNotEmpty() }
+        if (trimmedJobs != null) {
+            Formatters.validateHttpsUrl(trimmedJobs, "jobs-proxy URL")?.let {
+                errorMsg = it
+                return null
+            }
+        }
         errorMsg = null
         val cleanUrl = url.trim().trimEnd('/')
         return ServerConfig(
@@ -500,8 +514,10 @@ private fun ServerEditDialog(
             url = cleanUrl,
             backend = backend,
             gpuAgentUrl = trimmedAgent?.trimEnd('/'),
+            jobsUrl = trimmedJobs?.trimEnd('/'),
             hasApiKey = initial?.hasApiKey ?: false,
             hasGpuAgentToken = initial?.hasGpuAgentToken ?: false,
+            hasJobsToken = initial?.hasJobsToken ?: false,
         )
     }
 
@@ -562,6 +578,14 @@ private fun ServerEditDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
+                    value = jobsUrl,
+                    onValueChange = { jobsUrl = it; errorMsg = null },
+                    label = { Text("jobs-proxy URL (optional https://…)") },
+                    placeholder = { Text("https://strix-01.tailnet.ts.net:8444") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
                     value = apiKey,
                     onValueChange = { apiKey = it; if (it.isNotEmpty()) clearApiKey = false },
                     label = {
@@ -576,6 +600,16 @@ private fun ServerEditDialog(
                     onValueChange = { agentToken = it; if (it.isNotEmpty()) clearAgentToken = false },
                     label = {
                         Text(if (initial?.hasGpuAgentToken == true && !clearAgentToken) "gpu-agent Token (blank to keep)" else "gpu-agent Token (optional)")
+                    },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = jobsToken,
+                    onValueChange = { jobsToken = it; if (it.isNotEmpty()) clearJobsToken = false },
+                    label = {
+                        Text(if (initial?.hasJobsToken == true && !clearJobsToken) "jobs-proxy Token (blank to keep)" else "jobs-proxy Token (optional)")
                     },
                     visualTransformation = PasswordVisualTransformation(),
                     singleLine = true,
@@ -596,6 +630,7 @@ private fun ServerEditDialog(
                                     cfg,
                                     apiKey.takeIf { it.isNotBlank() },
                                     agentToken.takeIf { it.isNotBlank() },
+                                    jobsToken.takeIf { it.isNotBlank() },
                                 )
                                 testing = false
                             }
@@ -613,9 +648,14 @@ private fun ServerEditDialog(
                         buildString {
                             append("✓ ${res.detectedBackend?.displayLabel} · ${res.modelName} (${String.format(Locale.US, "%.0fms", res.latencyMs)})")
                             res.gpuAgentStatus?.let { append("\n$it") }
+                            res.jobsProxyStatus?.let { append("\n$it") }
                         }
                     } else {
-                        "✕ ${res.error}" + (res.gpuAgentStatus?.let { "\n$it" } ?: "")
+                        buildString {
+                            append("✕ ${res.error}")
+                            res.gpuAgentStatus?.let { append("\n$it") }
+                            res.jobsProxyStatus?.let { append("\n$it") }
+                        }
                     }
                     Text(msg, color = if (res.ok) StrataColors.Green else StrataColors.Red, fontSize = 11.sp)
                 }
@@ -624,7 +664,15 @@ private fun ServerEditDialog(
         confirmButton = {
             Button(onClick = {
                 val cfg = validateAndBuild() ?: return@Button
-                onSave(cfg, apiKey.takeIf { it.isNotBlank() }, clearApiKey, agentToken.takeIf { it.isNotBlank() }, clearAgentToken)
+                onSave(
+                    cfg,
+                    apiKey.takeIf { it.isNotBlank() },
+                    clearApiKey,
+                    agentToken.takeIf { it.isNotBlank() },
+                    clearAgentToken,
+                    jobsToken.takeIf { it.isNotBlank() },
+                    clearJobsToken,
+                )
             }) {
                 Text("Save")
             }

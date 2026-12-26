@@ -33,6 +33,7 @@ import io.github.aacero.strata.data.model.ActiveRequest
 import io.github.aacero.strata.data.model.BackendType
 import io.github.aacero.strata.data.model.CompletedRequest
 import io.github.aacero.strata.data.model.Formatters
+import io.github.aacero.strata.data.model.JobRecord
 import io.github.aacero.strata.data.model.RequestItem
 import io.github.aacero.strata.data.model.StrataSnapshot
 import io.github.aacero.strata.data.model.boolVal
@@ -673,6 +674,43 @@ private fun RequestsCard(
     isExpanded: Boolean,
     onRequestClick: (RequestItem) -> Unit,
 ) {
+    val useJobs = snap.jobs.isNotEmpty() && (
+        snap.backend != BackendType.STRATA ||
+            (snap.activeRequests.isEmpty() && snap.completedRequests.isEmpty())
+        )
+    if (useJobs) {
+        val activeJobs = snap.jobs.filter { it.state == "running" }
+        val doneJobs = snap.jobs.filter { it.state != "running" }
+        val visibleJobs = snap.jobs.take(100)
+        SectionCard(title = "Requests (proxy) — ${activeJobs.size} active · ${doneJobs.size} recent (tap for detail)") {
+            if (isExpanded) {
+                val h = MonoMetric.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold, color = StrataColors.TextMuted)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(StrataColors.SurfaceVariant, RoundedCornerShape(4.dp))
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                ) {
+                    Text("ID", style = h, modifier = Modifier.width(72.dp))
+                    Text("Age", style = h, modifier = Modifier.width(38.dp))
+                    Text("State", style = h, modifier = Modifier.width(62.dp))
+                    Text("Client", style = h, modifier = Modifier.weight(1.2f))
+                    Text("Prompt", style = h, modifier = Modifier.width(56.dp))
+                    Text("Reuse", style = h, modifier = Modifier.width(44.dp))
+                    Text("Out", style = h, modifier = Modifier.width(46.dp))
+                    Text("TTFT", style = h, modifier = Modifier.width(46.dp))
+                    Text("Dec", style = h, modifier = Modifier.width(44.dp))
+                    Text("Dur", style = h, modifier = Modifier.width(48.dp))
+                }
+            }
+            visibleJobs.forEachIndexed { idx, job ->
+                if (idx > 0) HorizontalDivider(color = StrataColors.Border.copy(alpha = 0.45f))
+                JobRow(job, snap.sampledAt, isExpanded, onClick = { onRequestClick(job) })
+            }
+        }
+        return
+    }
+
     val active = snap.activeRequests
     val completed = snap.completedRequests.take(50)
     SectionCard(title = "Requests — ${active.size} active · ${completed.size} recent (tap for detail)") {
@@ -788,6 +826,98 @@ private fun CompletedRow(req: CompletedRequest, now: Double, isExpanded: Boolean
                 "in ${Formatters.fmtCompactInt(req.promptTokens)}${req.reusePct?.let { " (${it.toInt()}%)" } ?: ""} → out ${Formatters.fmtCompactInt(req.outputTokens)} · ${req.decodeTokS?.let { String.format(Locale.US, "%.1f t/s", it) } ?: "—"} · ${Formatters.fmtDuration(req.durationS)}",
                 style = s.copy(color = StrataColors.TextMuted, fontSize = 10.sp),
             )
+        }
+    }
+}
+
+@Composable
+private fun JobRow(job: JobRecord, now: Double, isExpanded: Boolean, onClick: () -> Unit) {
+    val running = job.state == "running"
+    val stateLabel = when (job.state) {
+        "running" -> "▶ RUN"
+        "done" -> job.finishReason ?: "done"
+        "cancelled" -> "cancel"
+        else -> job.statusCode?.toString() ?: "error"
+    }
+    val stateColor = when (job.state) {
+        "running", "done" -> StrataColors.Green
+        "cancelled" -> StrataColors.Amber
+        else -> StrataColors.Red
+    }
+    val ageRef = job.finishedAt ?: job.startedAt
+    val durVal = job.durationS ?: if (job.startedAt > 0.0 && now > 0.0) (now - job.startedAt).coerceAtLeast(0.0) else null
+    val s = MonoMetric.copy(fontSize = 10.5.sp)
+
+    if (isExpanded) {
+        Column(modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 6.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    job.id.take(10),
+                    style = s.copy(color = if (running) StrataColors.Blue else StrataColors.TextPrimary, fontWeight = if (running) FontWeight.Bold else FontWeight.Normal),
+                    modifier = Modifier.width(72.dp),
+                    maxLines = 1,
+                )
+                Text(Formatters.fmtAge(ageRef, now), style = s.copy(color = StrataColors.TextMuted), modifier = Modifier.width(38.dp))
+                Text(stateLabel.take(8), style = s.copy(color = stateColor, fontWeight = if (running) FontWeight.Bold else FontWeight.Normal), modifier = Modifier.width(62.dp), maxLines = 1)
+                Text(
+                    job.clientLabel,
+                    style = s.copy(color = if (job.clientLabel != "—") StrataColors.Purple else StrataColors.TextSubtle),
+                    modifier = Modifier.weight(1.2f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(job.promptTokens?.let { Formatters.fmtCompactInt(it) } ?: "—", style = s, modifier = Modifier.width(56.dp))
+                Text(job.reusePct?.let { "${it.toInt()}%" } ?: "—", style = s.copy(color = StrataColors.Cyan), modifier = Modifier.width(44.dp))
+                Text(job.outputTokens?.let { Formatters.fmtCompactInt(it) } ?: if (running) "…" else "—", style = s, modifier = Modifier.width(46.dp))
+                Text(job.firstByteS?.let { String.format(Locale.US, "%.2fs", it) } ?: "—", style = s, modifier = Modifier.width(46.dp))
+                Text(job.decodeTokS?.let { String.format(Locale.US, "%.1f", it) } ?: "—", style = s.copy(color = StrataColors.Cyan, fontWeight = FontWeight.Bold), modifier = Modifier.width(44.dp))
+                Text(Formatters.fmtDuration(durVal), style = s, modifier = Modifier.width(48.dp))
+            }
+            if (!job.promptPreview.isNullOrBlank()) {
+                Text(
+                    "\"${job.promptPreview}\"",
+                    style = s.copy(color = StrataColors.TextMuted, fontSize = 9.5.sp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+        }
+    } else {
+        Column(modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    buildString {
+                        append(job.id.take(10))
+                        if (job.clientLabel != "—") { append(" · @"); append(job.clientLabel) }
+                        append(" · "); append(Formatters.fmtAge(ageRef, now))
+                    },
+                    style = s.copy(color = if (job.clientLabel != "—") StrataColors.Purple else StrataColors.TextPrimary),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(stateLabel.take(8), style = s.copy(color = stateColor, fontWeight = FontWeight.Medium))
+            }
+            Text(
+                buildString {
+                    append("in "); append(job.promptTokens?.let { Formatters.fmtCompactInt(it) } ?: "—")
+                    job.reusePct?.let { append(" (${it.toInt()}%)") }
+                    append(" → out "); append(job.outputTokens?.let { Formatters.fmtCompactInt(it) } ?: if (running) "…" else "—")
+                    append(" · "); append(job.decodeTokS?.let { String.format(Locale.US, "%.1f t/s", it) } ?: "—")
+                    append(" · "); append(Formatters.fmtDuration(durVal))
+                },
+                style = s.copy(color = StrataColors.TextMuted, fontSize = 10.sp),
+            )
+            if (!job.promptPreview.isNullOrBlank()) {
+                Text(
+                    "\"${job.promptPreview}\"",
+                    style = s.copy(color = StrataColors.TextSubtle, fontSize = 9.5.sp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

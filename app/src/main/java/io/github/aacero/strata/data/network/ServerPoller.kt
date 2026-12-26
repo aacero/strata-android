@@ -4,6 +4,7 @@ import io.github.aacero.strata.data.model.ActiveRequest
 import io.github.aacero.strata.data.model.ActivityEvent
 import io.github.aacero.strata.data.model.BackendType
 import io.github.aacero.strata.data.model.CompletedRequest
+import io.github.aacero.strata.data.model.JobRecord
 import io.github.aacero.strata.data.model.STRATA_DEFAULT_CAPS
 import io.github.aacero.strata.data.model.ServerConfig
 import io.github.aacero.strata.data.model.SlotInfo
@@ -45,6 +46,7 @@ data class ConnectionTestResult(
     val modelName: String? = null,
     val latencyMs: Double = 0.0,
     val gpuAgentStatus: String? = null,
+    val jobsProxyStatus: String? = null,
     val error: String? = null,
 )
 
@@ -75,8 +77,10 @@ class ServerPoller(
     val config: ServerConfig,
     private val apiKey: String? = null,
     private val gpuAgentToken: String? = null,
+    private val jobsToken: String? = null,
     private val httpClient: OkHttpClient = defaultHttpClient(2500L),
     private val agentHttpClient: OkHttpClient = defaultHttpClient(1500L),
+    private val jobsHttpClient: OkHttpClient = defaultHttpClient(1500L),
     private val metaTtlMs: Long = STATIC_META_TTL_MS,
     private val monoClockMs: () -> Long = { System.nanoTime() / 1_000_000L },
     private val wallClockSec: () -> Double = { System.currentTimeMillis() / 1000.0 },
@@ -84,6 +88,7 @@ class ServerPoller(
     private val json = Json { ignoreUnknownKeys = true }
     private val baseUrl = config.url.trimEnd('/')
     private val agentUrl = config.gpuAgentUrl?.trimEnd('/')?.takeIf { it.isNotEmpty() }
+    private val jobsUrl = config.jobsUrl?.trimEnd('/')?.takeIf { it.isNotEmpty() }
 
     private var resolvedBackend: BackendType? =
         if (config.backend == BackendType.AUTO) null else config.backend
@@ -116,6 +121,10 @@ class ServerPoller(
     // Static metadata cache (/props, /v1/models, /api/tags, /api/version)
     private val metaCache = HashMap<String, Pair<Long, JsonElement>>()
 
+    // strata-job-proxy auto-detection state (60s backoff on non-proxied backends)
+    private var jobsProbeBackoffUntilMs: Long = 0L
+    private var jobsDetected: Boolean = false
+
     suspend fun poll(): StrataSnapshot = withContext(Dispatchers.IO) {
         val t0 = monoClockMs()
         if (resolvedBackend == null) {
@@ -129,6 +138,8 @@ class ServerPoller(
         }
         if (!snap.connected) {
             metaCache.clear()
+            jobsDetected = false
+            jobsProbeBackoffUntilMs = 0L
             if (config.backend == BackendType.AUTO) {
                 resolvedBackend = null
             }
@@ -144,11 +155,29 @@ class ServerPoller(
         } else {
             null
         }
+        val jobsStatus = when {
+            jobsUrl != null -> {
+                val res = fetchTextFrom(jobsHttpClient, "$jobsUrl/_strata/jobs", jobsToken ?: apiKey)
+                val isProxy = res.data?.let { raw ->
+                    runCatching {
+                        json.parseToJsonElement(raw).jsonObject["service"]?.asStringOrNull() == "strata-job-proxy"
+                    }.getOrDefault(false)
+                } == true
+                when {
+                    isProxy -> "job-proxy OK"
+                    res.data != null -> "job-proxy invalid response"
+                    else -> "job-proxy unreachable (${res.error ?: res.code})"
+                }
+            }
+            snap.hasCap("jobs") -> "job-proxy OK (auto-detected)"
+            else -> null
+        }
         if (!snap.connected) {
             ConnectionTestResult(
                 ok = false,
                 latencyMs = snap.pollLatencyMs,
                 gpuAgentStatus = agentStatus,
+                jobsProxyStatus = jobsStatus,
                 error = snap.error ?: "Unreachable",
             )
         } else {
@@ -158,6 +187,7 @@ class ServerPoller(
                 modelName = snap.modelName,
                 latencyMs = snap.pollLatencyMs,
                 gpuAgentStatus = agentStatus,
+                jobsProxyStatus = jobsStatus,
             )
         }
     }
@@ -209,12 +239,14 @@ class ServerPoller(
         val v1StatusD = async { fetchJson("/v1/status") }
         val telemD = async { fetchJson("/v1/telemetry") }
         val hwD = async { collectHardware() }
+        val jobsD = async { fetchJobs() }
 
         val metricsRes = metricsD.await()
         val statusRes = statusD.await()
         val v1StatusRes = v1StatusD.await()
         val telemRes = telemD.await()
         val (sysfsGpu, rawSrc) = hwD.await()
+        val (jobs, jobsOk) = jobsD.await()
         val gpuSource = if (rawSrc == "api") "strata" else rawSrc
 
         val latencyMs = (monoClockMs() - t0).toDouble().coerceAtLeast(0.0)
@@ -275,12 +307,13 @@ class ServerPoller(
             (actObj?.get("events") as? JsonArray)?.let { mergeEvents(it) }
         }
 
+        val caps = if (jobsOk) STRATA_DEFAULT_CAPS + "jobs" else STRATA_DEFAULT_CAPS
         val snap = StrataSnapshot(
             serverId = config.id,
             url = baseUrl,
             serverName = config.name,
             backend = BackendType.STRATA,
-            capabilities = STRATA_DEFAULT_CAPS,
+            capabilities = caps,
             gpuSource = gpuSource,
             connected = true,
             sampledAt = now,
@@ -296,6 +329,7 @@ class ServerPoller(
             work = workMap,
             sysfsGpu = sysfsGpu,
             activeRequests = activeReqs,
+            jobs = jobs,
         )
         mergeHostHardware(snap, sysfsGpu)
         updateHistories(snap, sysfsGpu, histObj)
@@ -308,12 +342,14 @@ class ServerPoller(
         val modelsD = async { fetchCachedJson("/v1/models") }
         val metricsD = async { fetchText("/metrics") }
         val hwD = async { collectHardware() }
+        val jobsD = async { fetchJobs() }
 
         val propsRes = propsD.await()
         val slotsRes = slotsD.await()
         val modelsRes = modelsD.await()
         val metricsRes = metricsD.await()
         val (sysfsGpu, gpuSource) = hwD.await()
+        val (jobs, jobsOk) = jobsD.await()
 
         val nowMonoMs = monoClockMs()
         val latencyMs = (nowMonoMs - t0).toDouble().coerceAtLeast(0.0)
@@ -327,6 +363,9 @@ class ServerPoller(
         val caps = linkedSetOf("slots", "prompt_cache")
         if (!metricsTxt.isNullOrBlank() && metricsRes.code == 200) {
             caps.add("prometheus_metrics")
+        }
+        if (jobsOk) {
+            caps.add("jobs")
         }
 
         val hasLiveProps = props != null && !propsRes.fromCache && propsRes.error == null
@@ -587,6 +626,7 @@ class ServerPoller(
             sysfsGpu = sysfsGpu,
             slots = slots,
             activeRequests = activeReqs,
+            jobs = jobs,
         )
         mergeHostHardware(snap, sysfsGpu)
         updateHistories(snap, sysfsGpu, null)
@@ -628,10 +668,12 @@ class ServerPoller(
         val metricsD = async { fetchText("/metrics") }
         val modelsD = async { fetchCachedJson("/v1/models") }
         val hwD = async { collectHardware() }
+        val jobsD = async { fetchJobs() }
 
         val metricsRes = metricsD.await()
         val modelsRes = modelsD.await()
         val (sysfsGpu, gpuSource) = hwD.await()
+        val (jobs, jobsOk) = jobsD.await()
 
         val nowMonoMs = monoClockMs()
         val latencyMs = (nowMonoMs - t0).toDouble().coerceAtLeast(0.0)
@@ -694,12 +736,14 @@ class ServerPoller(
         val isBusy = running > 0 || tokS > 0.5
         val engineLabel = if (prom.keys.any { it.startsWith("sglang:") }) "SGLang" else "vLLM"
 
+        val caps = linkedSetOf("prometheus_metrics", "kv_cache_pct")
+        if (jobsOk) caps.add("jobs")
         val snap = StrataSnapshot(
             serverId = config.id,
             url = baseUrl,
             serverName = config.name,
             backend = BackendType.VLLM,
-            capabilities = setOf("prometheus_metrics", "kv_cache_pct"),
+            capabilities = caps,
             gpuSource = gpuSource,
             connected = true,
             sampledAt = now,
@@ -733,6 +777,7 @@ class ServerPoller(
                 "reused_tokens" to (prefixHits ?: 0.0).toInt(),
             ),
             sysfsGpu = sysfsGpu,
+            jobs = jobs,
         )
         mergeHostHardware(snap, sysfsGpu)
         updateHistories(snap, sysfsGpu, null)
@@ -744,11 +789,13 @@ class ServerPoller(
         val verD = async { fetchCachedJson("/api/version") }
         val tagsD = async { fetchCachedJson("/api/tags") }
         val hwD = async { collectHardware() }
+        val jobsD = async { fetchJobs() }
 
         val psRes = psD.await()
         val verRes = verD.await()
         val tagsRes = tagsD.await()
         val (sysfsGpu, gpuSource) = hwD.await()
+        val (jobs, jobsOk) = jobsD.await()
 
         val latencyMs = (monoClockMs() - t0).toDouble().coerceAtLeast(0.0)
         val now = wallClockSec()
@@ -793,12 +840,13 @@ class ServerPoller(
         val sizeVram = loaded?.get("size_vram")?.asLongOrNull() ?: 0L
         val ver = verData?.get("version")?.asStringOrNull() ?: "ollama"
 
+        val caps = if (jobsOk) setOf("model_residency", "jobs") else setOf("model_residency")
         val snap = StrataSnapshot(
             serverId = config.id,
             url = baseUrl,
             serverName = config.name,
             backend = BackendType.OLLAMA,
-            capabilities = setOf("model_residency"),
+            capabilities = caps,
             gpuSource = gpuSource,
             connected = true,
             sampledAt = now,
@@ -822,6 +870,7 @@ class ServerPoller(
             status = mapOf("busy" to false),
             v1Status = mapOf("model" to modelName, "engine" to ver),
             sysfsGpu = sysfsGpu,
+            jobs = jobs,
         )
         mergeHostHardware(snap, sysfsGpu)
         updateHistories(snap, sysfsGpu, null)
@@ -971,6 +1020,48 @@ class ServerPoller(
         val obj = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return null to "api"
         val info = SysfsGpuInfo.fromJsonObject(obj) ?: return null to "api"
         return info to "gpu-agent"
+    }
+
+    private fun fetchJobs(): Pair<List<JobRecord>, Boolean> {
+        val nowMs = monoClockMs()
+        val targetClient: OkHttpClient
+        val targetUrl: String
+        val token: String?
+        if (jobsUrl != null) {
+            targetClient = jobsHttpClient
+            targetUrl = "$jobsUrl/_strata/jobs"
+            token = jobsToken ?: apiKey
+        } else {
+            if (!jobsDetected && nowMs < jobsProbeBackoffUntilMs) {
+                return emptyList<JobRecord>() to false
+            }
+            targetClient = httpClient
+            targetUrl = "$baseUrl/_strata/jobs"
+            token = jobsToken ?: apiKey
+        }
+
+        val res = fetchTextFrom(targetClient, targetUrl, token, "/_strata/jobs")
+        val raw = res.data
+        if (raw != null) {
+            val obj = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull()
+            if (obj != null && obj["service"]?.asStringOrNull() == "strata-job-proxy") {
+                jobsDetected = true
+                jobsProbeBackoffUntilMs = 0L
+                val active = (obj["active"] as? JsonArray)?.mapNotNull { elem ->
+                    (elem as? JsonObject)?.let { JobRecord.fromJsonObject(it) }
+                }.orEmpty()
+                val recent = (obj["recent"] as? JsonArray)?.mapNotNull { elem ->
+                    (elem as? JsonObject)?.let { JobRecord.fromJsonObject(it) }
+                }.orEmpty()
+                return (active + recent) to true
+            }
+        }
+
+        if (jobsUrl == null) {
+            jobsDetected = false
+            jobsProbeBackoffUntilMs = nowMs + metaTtlMs
+        }
+        return emptyList<JobRecord>() to false
     }
 
     private fun fetchCachedJson(path: String): FetchResult<JsonElement> {

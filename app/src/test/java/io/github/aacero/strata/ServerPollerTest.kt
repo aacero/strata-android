@@ -13,6 +13,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -208,5 +209,160 @@ class ServerPollerTest {
         server.shutdown()
         val offline = poller.poll()
         assertFalse(offline.connected)
+    }
+
+    @Test
+    fun fetchesExplicitJobsProxyWithBearerToken() = runTest {
+        val proxyServer = MockWebServer()
+        proxyServer.start()
+        try {
+            var proxyAuth: String? = null
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                    "/props" -> MockResponse().setBody("""{"model_alias":"Llama-Proxy","total_slots":2}""")
+                    "/slots" -> MockResponse().setBody("[]")
+                    "/v1/models" -> MockResponse().setBody("""{"data":[{"id":"Llama-Proxy"}]}""")
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+            proxyServer.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    proxyAuth = request.getHeader("Authorization")
+                    return when (request.path) {
+                        "/_strata/jobs" -> MockResponse().setBody(
+                            """
+                            {
+                              "service": "strata-job-proxy",
+                              "active": [
+                                {
+                                  "id": "job-act-1",
+                                  "state": "running",
+                                  "method": "POST",
+                                  "path": "/v1/chat/completions",
+                                  "started_at": 1000.0,
+                                  "client_ip": "100.64.0.10",
+                                  "client_host": "workstation",
+                                  "client_user": "alice@example.com",
+                                  "user_agent": "opencode/1.2.0 extra",
+                                  "model": "Llama-Proxy",
+                                  "stream": true,
+                                  "prompt_preview": "Explain KV cache reuse"
+                                }
+                              ],
+                              "recent": [
+                                {
+                                  "id": "job-done-1",
+                                  "state": "done",
+                                  "method": "POST",
+                                  "path": "/v1/chat/completions",
+                                  "started_at": 900.0,
+                                  "finished_at": 910.0,
+                                  "duration_s": 10.0,
+                                  "first_byte_s": 0.45,
+                                  "client_ip": "100.64.0.11",
+                                  "status_code": 200,
+                                  "finish_reason": "stop",
+                                  "prompt_tokens": 1000,
+                                  "reused_tokens": 750,
+                                  "output_tokens": 250,
+                                  "decode_tok_s": 42.5,
+                                  "bytes_in": 4096,
+                                  "bytes_out": 8192
+                                }
+                              ]
+                            }
+                            """.trimIndent()
+                        )
+                        else -> MockResponse().setResponseCode(404)
+                    }
+                }
+            }
+
+            val poller = ServerPoller(
+                config = ServerConfig(
+                    name = "proxied-llama",
+                    url = server.url("").toString().trimEnd('/'),
+                    backend = BackendType.LLAMACPP,
+                    jobsUrl = proxyServer.url("").toString().trimEnd('/'),
+                ),
+                jobsToken = "jobs-secret",
+            )
+
+            val snap = poller.poll()
+            assertTrue(snap.connected)
+            assertTrue(snap.hasCap("jobs"))
+            assertEquals("Bearer jobs-secret", proxyAuth)
+            assertEquals(2, snap.jobs.size)
+
+            val active = snap.jobs[0]
+            assertEquals("job-act-1", active.id)
+            assertEquals("workstation", active.clientLabel)
+            assertEquals("opencode/1.2.0", active.shortUa)
+            assertEquals("Explain KV cache reuse", active.promptPreview)
+            assertTrue(active.stream)
+
+            val done = snap.jobs[1]
+            assertEquals("job-done-1", done.id)
+            assertEquals("100.64.0.11", done.clientLabel)
+            assertEquals(75.0, done.reusePct!!, 0.01)
+            assertEquals(4096L, done.bytesIn)
+            assertEquals(8192L, done.bytesOut)
+
+            val check = poller.testConnection()
+            assertTrue(check.ok)
+            assertEquals("job-proxy OK", check.jobsProxyStatus)
+        } finally {
+            proxyServer.shutdown()
+        }
+    }
+
+    @Test
+    fun autoDetectsJobsAndBacksOffOnNonProxiedBackend() = runTest {
+        val jobsHits = AtomicInteger(0)
+        var monoMs = 1_000L
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/api/ps" -> MockResponse().setBody("""{"models":[]}""")
+                "/api/version" -> MockResponse().setBody("""{"version":"0.6.0"}""")
+                "/api/tags" -> MockResponse().setBody("""{"models":[]}""")
+                "/_strata/jobs" -> {
+                    jobsHits.incrementAndGet()
+                    if (monoMs < 70_000L) {
+                        MockResponse().setResponseCode(404)
+                    } else {
+                        MockResponse().setBody("""{"service":"strata-job-proxy","active":[],"recent":[{"id":"j1","state":"done","started_at":10.0}]}""")
+                    }
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+
+        val poller = ServerPoller(
+            config = ServerConfig(
+                name = "ollama-auto",
+                url = server.url("").toString().trimEnd('/'),
+                backend = BackendType.OLLAMA,
+            ),
+            monoClockMs = { monoMs },
+        )
+
+        val s1 = poller.poll()
+        assertFalse(s1.hasCap("jobs"))
+        assertEquals(1, jobsHits.get())
+
+        // Within 60s backoff: does not re-probe /_strata/jobs
+        monoMs = 30_000L
+        val s2 = poller.poll()
+        assertFalse(s2.hasCap("jobs"))
+        assertEquals(1, jobsHits.get())
+        assertNull(poller.testConnection().jobsProxyStatus)
+
+        // Past 60s backoff: re-probes and detects proxy
+        monoMs = 70_000L
+        val s3 = poller.poll()
+        assertTrue(s3.hasCap("jobs"))
+        assertEquals(1, s3.jobs.size)
+        assertEquals("j1", s3.jobs[0].id)
     }
 }

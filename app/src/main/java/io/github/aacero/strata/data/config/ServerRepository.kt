@@ -99,6 +99,7 @@ class ServerRepository(
 
     private fun apiKeyPref(serverId: String) = stringPreferencesKey("tok_api_$serverId")
     private fun agentKeyPref(serverId: String) = stringPreferencesKey("tok_agent_$serverId")
+    private fun jobsKeyPref(serverId: String) = stringPreferencesKey("tok_jobs_$serverId")
     private fun offlineStatePref(serverId: String) = booleanPreferencesKey("alert_offline_$serverId")
     private fun thermalStatePref(serverId: String) = booleanPreferencesKey("alert_thermal_$serverId")
 
@@ -135,6 +136,8 @@ class ServerRepository(
         clearApiKey: Boolean = false,
         newGpuAgentToken: String? = null,
         clearGpuAgentToken: Boolean = false,
+        newJobsToken: String? = null,
+        clearJobsToken: Boolean = false,
     ) {
         context.strataDataStore.edit { prefs ->
             val current = prefs[keyServers]?.let {
@@ -143,6 +146,7 @@ class ServerRepository(
 
             val apiPref = apiKeyPref(config.id)
             val agentPref = agentKeyPref(config.id)
+            val jobsPref = jobsKeyPref(config.id)
 
             when {
                 clearApiKey -> prefs.remove(apiPref)
@@ -152,12 +156,18 @@ class ServerRepository(
                 clearGpuAgentToken -> prefs.remove(agentPref)
                 !newGpuAgentToken.isNullOrBlank() -> prefs[agentPref] = tokenStore.encrypt(newGpuAgentToken.trim())
             }
+            when {
+                clearJobsToken -> prefs.remove(jobsPref)
+                !newJobsToken.isNullOrBlank() -> prefs[jobsPref] = tokenStore.encrypt(newJobsToken.trim())
+            }
 
             val updated = config.copy(
                 url = config.url.trim().trimEnd('/'),
                 gpuAgentUrl = config.gpuAgentUrl?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() },
+                jobsUrl = config.jobsUrl?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() },
                 hasApiKey = !prefs[apiPref].isNullOrBlank(),
                 hasGpuAgentToken = !prefs[agentPref].isNullOrBlank(),
+                hasJobsToken = !prefs[jobsPref].isNullOrBlank(),
             )
             val idx = current.indexOfFirst { it.id == updated.id }
             if (idx >= 0) current[idx] = updated else current.add(updated)
@@ -176,6 +186,7 @@ class ServerRepository(
             prefs[keyServers] = json.encodeToString(current)
             prefs.remove(apiKeyPref(serverId))
             prefs.remove(agentKeyPref(serverId))
+            prefs.remove(jobsKeyPref(serverId))
             prefs.remove(offlineStatePref(serverId))
             prefs.remove(thermalStatePref(serverId))
         }
@@ -204,6 +215,11 @@ class ServerRepository(
     suspend fun getGpuAgentToken(serverId: String): String? {
         val prefs = context.strataDataStore.data.first()
         return tokenStore.decrypt(prefs[agentKeyPref(serverId)])
+    }
+
+    suspend fun getJobsToken(serverId: String): String? {
+        val prefs = context.strataDataStore.data.first()
+        return tokenStore.decrypt(prefs[jobsKeyPref(serverId)])
     }
 
     suspend fun setPollInterval(seconds: Float) {

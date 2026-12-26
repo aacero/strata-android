@@ -24,6 +24,8 @@ class TomlServerImporterTest {
             name = "legacy-http"
             url = "http://100.64.0.11:8081"
             backend = "llama.cpp"
+            jobs_url = "http://100.64.0.11:8082"
+            jobs_token_env = "STRATA_JOBS_TOKEN"
         """.trimIndent()
 
         val result = TomlServerImporter.parse(sample)
@@ -38,9 +40,12 @@ class TomlServerImporterTest {
 
         val s2 = result.servers[1]
         assertEquals(BackendType.LLAMACPP, s2.backend)
+        assertEquals("http://100.64.0.11:8082", s2.jobsUrl)
 
         assertTrue(result.warnings.any { it.contains("api_key_env") })
         assertTrue(result.warnings.any { it.contains("HTTPS-only") })
+        assertTrue(result.warnings.any { it.contains("jobs_url uses http://") })
+        assertTrue(result.warnings.any { it.contains("jobs_token_env") })
     }
 
     @Test(expected = IllegalArgumentException::class)
