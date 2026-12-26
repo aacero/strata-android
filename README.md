@@ -1,3 +1,7 @@
+<div align="center">
+  <img src="docs/media/social-preview.png" alt="strata-android — tablet and foldable Android fleet monitor" width="100%">
+</div>
+
 # strata-android
 
 **S**erver **T**elemetry, **R**untime & **A**I **T**hroughput **A**nalyzer — native Android (Kotlin + Jetpack Compose) companion to [`strata-tui`](https://github.com/aacero/strata-tui).
@@ -5,6 +9,28 @@
 Real-time, tablet- and foldable-first dashboard for monitoring one or many inference servers over **HTTPS** on your Tailnet — supporting **Strata**, **`llama.cpp` (`llama-server`)**, **`vLLM` / `SGLang`**, and **`Ollama`** with automatic backend detection and optional [`strata-gpu-agent`](https://github.com/aacero/strata-tui#optional-remote---gpu-agent-amd-strix-halo--intel-igpu--nvidia--macos--host-telemetry) hardware telemetry.
 
 **[Download Latest Signed APK → GitHub Releases](https://github.com/aacero/strata-android/releases/latest)**
+
+[![Add to Obtainium](https://raw.githubusercontent.com/ImranR98/apps.obtainium.imranr.dev/main/assets/graphics/badge_obtainium.png)](https://apps.obtainium.imranr.dev/redirect?r=obtainium%3A%2F%2Fapp%2F%7B%22id%22%3A%22io.github.aacero.strata%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Faacero%2Fstrata-android%22%2C%22author%22%3A%22aacero%22%2C%22name%22%3A%22strata-android%22%7D)
+
+*(Or in [Obtainium](https://github.com/ImranR98/Obtainium), tap **Add App** and paste `https://github.com/aacero/strata-android` to track releases and auto-update. Each release includes a `.sha256` checksum file alongside the signed APK.)*
+
+---
+
+## Screenshots
+
+Captured in built-in **Demo mode** on a Samsung Galaxy Z Fold8 (unfolded, `2448×1848`):
+
+| Fleet Overview | Fleet Live Activity |
+| --- | --- |
+| ![Fleet Overview](docs/media/screenshots/strata-fold8-01-fleet.png) | ![Fleet Live Activity](docs/media/screenshots/strata-fold8-02-fleet-activity.png) |
+
+| Node Detail (`llama.cpp`) | Expanded Modal Chart |
+| --- | --- |
+| ![Node Detail](docs/media/screenshots/strata-fold8-03-llama-box.png) | ![Expanded Chart](docs/media/screenshots/strata-fold8-04-expanded-chart.png) |
+
+| Per-Job Proxy Requests (`strata-job-proxy`) |
+| --- |
+| ![Proxy Requests](docs/media/screenshots/strata-fold8-05-llama-box-requests.png) |
 
 ---
 

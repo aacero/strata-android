@@ -180,7 +180,14 @@ private fun LiveInferenceCard(snap: StrataSnapshot, modifier: Modifier = Modifie
                 !busy -> StatusBadge("○ IDLE", StrataColors.SurfaceVariant, StrataColors.TextMuted)
                 phase == "thinking" -> StatusBadge("⚡ THINKING", StrataColors.Amber)
                 phase == "prefill" || phase == "reading" -> StatusBadge("⟳ PREFILLING", StrataColors.Blue)
-                else -> StatusBadge("⚡ ${state.uppercase()}${if (phase.isNotEmpty()) " · ${phase.uppercase()}" else ""}", StrataColors.Green)
+                else -> {
+                    val label = if (phase.isNotEmpty() && phase != state) {
+                        "${state.uppercase()} · ${phase.uppercase()}"
+                    } else {
+                        state.uppercase()
+                    }
+                    StatusBadge("⚡ $label", StrataColors.Green)
+                }
             }
             Text(
                 if (queued > 0) "+$queued queued" else "0 queued",
