@@ -204,6 +204,8 @@ class ServerPollerTest {
         assertTrue(snap.connected)
         assertEquals(BackendType.OLLAMA, snap.backend)
         assertEquals("llama3:8b", snap.modelName)
+        assertEquals("ready", snap.live["state"])
+        assertFalse(snap.isBusy)
 
         // Force disconnect
         server.shutdown()

@@ -173,9 +173,11 @@ private fun LiveInferenceCard(snap: StrataSnapshot, modifier: Modifier = Modifie
         val phase = (live.strVal("phase") ?: st.strVal("phase") ?: "").lowercase()
         val queued = live.intVal("queued") ?: st.intVal("queued") ?: 0
 
+        val busy = snap.isBusy
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             when {
-                state == "idle" && !st.boolVal("busy") -> StatusBadge("○ IDLE", StrataColors.SurfaceVariant, StrataColors.TextMuted)
+                !busy && state == "ready" -> StatusBadge("● READY", StrataColors.SurfaceVariant, StrataColors.Cyan)
+                !busy -> StatusBadge("○ IDLE", StrataColors.SurfaceVariant, StrataColors.TextMuted)
                 phase == "thinking" -> StatusBadge("⚡ THINKING", StrataColors.Amber)
                 phase == "prefill" || phase == "reading" -> StatusBadge("⟳ PREFILLING", StrataColors.Blue)
                 else -> StatusBadge("⚡ ${state.uppercase()}${if (phase.isNotEmpty()) " · ${phase.uppercase()}" else ""}", StrataColors.Green)
@@ -204,7 +206,7 @@ private fun LiveInferenceCard(snap: StrataSnapshot, modifier: Modifier = Modifie
         KeyValueRow(
             label = "Decode",
             value = buildString {
-                if (tokS != null && (state != "idle" || tokS > 0.0)) append(String.format(Locale.US, "%.1f tok/s", tokS))
+                if (tokS != null && (busy || tokS > 0.0)) append(String.format(Locale.US, "%.1f tok/s", tokS))
                 else append("— tok/s")
                 tokSMean?.let { append(String.format(Locale.US, " (mean %.1f)", it)) }
             },
